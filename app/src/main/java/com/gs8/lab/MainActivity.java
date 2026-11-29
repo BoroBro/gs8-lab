@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
     private static final String TAG = "GS8Lab";
     private static final String HUR_PKG = "com.andrerinas.headunitrevived";
     private static final String HUR_LOCATION_ACTION = "com.andrerinas.headunitrevived.LOCATION_UPDATE";
+    private static final String HUR_QUERY_ACTION = "com.andrerinas.openheadunit.ACTION_QUERY_STATE";
+    // LocationManager.KEY_LOCATION_CHANGED == "location" — ровно тот ключ, который читает HUR
     private static final int REQ_PERM = 10;
 
     private LocationManager mLm;
@@ -42,6 +44,9 @@ public class MainActivity extends Activity {
     private long mTtffMs = -1;
     private Location mLastFix;
     private String mSatSummary = "спутники: —";
+    private int mFeedCount = 0;
+    private String mAa = "—";   // состояние AA (HUR) по QUERY_STATE
+    private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); mUi.postDelayed(this, 3000); } };
 
     // ------------------------------------------------------------------ UI
     @Override
@@ -54,7 +59,7 @@ public class MainActivity extends Activity {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS диагностика");
+        title.setText("GS8 Lab — GNSS диагностика (v0.2)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -90,7 +95,8 @@ public class MainActivity extends Activity {
         p.addView(btn);
     }
 
-    @Override protected void onResume() { super.onResume(); render(); }
+    @Override protected void onResume() { super.onResume(); mUi.post(mAaPoll); render(); }
+    @Override protected void onPause()  { super.onPause(); mUi.removeCallbacks(mAaPoll); }
     @Override protected void onDestroy() { super.onDestroy(); stop(); }
 
     // ------------------------------------------------------------------ start/stop
@@ -198,6 +204,7 @@ public class MainActivity extends Activity {
             it.setPackage(HUR_PKG);
             it.putExtra(LocationManager.KEY_LOCATION_CHANGED, loc);
             sendBroadcast(it);
+            mFeedCount++;
             Log.i(TAG, "-> HUR LOCATION_UPDATE " + loc.getLatitude() + "," + loc.getLongitude());
         } catch (Exception e) {
             Log.w(TAG, "feed err: " + e);
@@ -206,6 +213,25 @@ public class MainActivity extends Activity {
 
     private void toast(String s) {
         android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------------ AA state
+    private void queryAa() {
+        if (!isInstalled(HUR_PKG)) { mAa = "HUR не установлен"; return; }
+        try {
+            Intent q = new Intent(HUR_QUERY_ACTION);
+            q.setPackage(HUR_PKG);
+            sendOrderedBroadcast(q, null, new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    String data = getResultData();
+                    String d = data == null ? "" : data.replaceAll("\\s", "");
+                    if (d.contains("\"connected\":true")) mAa = "подключён ✓";
+                    else if (d.contains("\"connected\":false")) mAa = "не подключён";
+                    else mAa = "нет ответа (HUR не запущен?)";
+                    render();
+                }
+            }, mUi, 0, null, null);
+        } catch (Exception e) { mAa = "ошибка опроса"; }
     }
 
     // ------------------------------------------------------------------ render
@@ -217,6 +243,9 @@ public class MainActivity extends Activity {
         sb.append("GPS провайдер: ").append(gpsOn ? "включён ✓" : "ВЫКЛЮЧЕН ✗").append('\n');
         sb.append("Статус: ").append(mRunning ? "слушаем GNSS…" : "остановлено").append('\n');
         sb.append("HUR установлен: ").append(isInstalled(HUR_PKG) ? "да ✓" : "нет ✗").append('\n');
+        sb.append("AA (HUR): ").append(mAa).append('\n');
+        sb.append("Провайдеры: ").append(providers()).append('\n');
+        sb.append("Отправлено в HUR: ").append(mFeedCount).append('\n');
         sb.append("TTFF: ").append(mTtffMs >= 0 ? (mTtffMs / 1000.0 + " c") : "—").append("\n\n");
 
         if (mLastFix != null) {
@@ -233,6 +262,13 @@ public class MainActivity extends Activity {
         }
         sb.append(mSatSummary);
         mStatus.setText(sb.toString());
+    }
+
+    private String providers() {
+        try {
+            java.util.List<String> ps = mLm.getProviders(true);
+            return ps == null || ps.isEmpty() ? "—" : android.text.TextUtils.join(", ", ps);
+        } catch (Exception e) { return "—"; }
     }
 
     private boolean isInstalled(String pkg) {
