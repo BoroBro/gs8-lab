@@ -1,87 +1,100 @@
 # Приборка и HUD на GAC GS8: архитектура, возможности, план
 
-> Рабочие заметки. ГУ 2023, прошивка V3.1-20230925, Android 9.
+> Рабочие заметки по реверсу прошивки (ГУ 2023, V3.1-20230925, Android 9) + практика из чата.
+> Разобраны модули: MeterController, ZHLogic, ZHCanService, HUR 4.0.0.
 
-## HUD (проекция на стекло)
+## TL;DR (с поправками к ранним выводам)
 
-ГУ **не управляет HUD**. `MeterController/bridge/HudBus.java` — пустая заглушка,
-глобальный поиск (hud / head-up / windshield) по всем модулям пуст. HUD рисует
-кластер/ЭБУ машины и зеркалит своё содержимое. До стекла долетает только то,
-что ГУ отдало на приборку (косвенно). Отдельного канала «ГУ → HUD» нет.
+- **HUD управляется ГУ** (ранее ошибочно писал «не управляется»). Есть отдельная
+  подсистема AR-HUD в ZHLogic + ZHCanService — она и рисует стрелку манёвра на стекле.
+- **Контент манёвра на ОБА дисплея идёт от штатной «Карты»/NDrive** через приватный
+  AIDL, привязанный жёстко к пакету `com.kartatech.kartaauto.roctec.gac60ui`.
+- **Броадкасты AutoNavi/Cld — только СТАТУС навигации** (идёт/стоп/фон), НЕ контент.
+  Стрелку на дисплей броадкастом не нарисовать.
+- Поэтому **вывод навигации Android Auto на приборку/HUD без рута невозможен.**
 
-## Приборка: архитектура
+## Два независимых тракта (оба — от «Карты»)
 
-Мост — приложение **`MeterController`**. Категорийные «автобусы» шлют данные в
-кластер битовыми CAN-сигналами:
+| Дисплей | Путь | Привязка |
+|---|---|---|
+| **AR-HUD** (стекло) | Карта → ZHLogic `LuoTeNaviManager` (AIDL `com.ndrive.common.services.aidl.INaviInterface`) → ZHCanService `ArHudSender` → CAN → AR-HUD | пакет `com.kartatech...gac60ui` |
+| **Приборка** | Карта → `com.zhonghong.navi_client` (`INaviStateInterface`+`INaviStateCallback`) → MeterController `MapProcessor`→`MapBus` → `MeterCanBus` → CAN 0x33E/0x339/0x38F/0x351 | тот же пакет |
 
-    источник (навигатор/медиа/телефон)
-      -> MeterController: MapBus / MediaBus / PhoneBus / PanelSourceBus / SystemBus
-         (HudBus = заглушка)
-      -> MeterCanBus.sendModule33E/339/38F/351(битовое_смещение, длина, значение)
-      -> CAN-кадры 0x33E, 0x339, 0x38F, 0x351
-      -> MCU кластера рисует виджеты
+Оба `bindService` зашиты на пакет «Карты» — внешнему приложению туда не встать.
 
-Каждый вызов упаковывает значение в конкретные биты конкретного кадра —
-у кластера фиксированный «протокол приборки», ГУ заполняет поля.
+## HUD / AR-HUD
 
-## Логика навигации
+- `ZHLogic/.../logic/model/navi/LuoTeNaviManager.java` биндится к NDrive AIDL «Карты»,
+  получает манёвры и кормит AR-HUD через `ZHCanService/.../can/sender/arhud/ArHudSender`.
+- `ArHudInfo` / `IArHudSet` — это **конфиг/статус HUD** (вкл/выкл, яркость, высота,
+  угол, флаг NAV, ADAS Cruise/TSR), НЕ контент манёвра.
+- `MeterController/bridge/HudBus.java` — пустая заглушка; это НЕ канал HUD.
+  Настоящий канал HUD — ZHLogic → ArHudSender (отдельно от MeterController).
 
-- Штатный навигатор **Karta/NDrive** (`com.kartatech.kartaauto.roctec.gac60ui`,
-  активность `com.ndrive.mi9.Cor3MapActivity`) поднимает AIDL
-  `com.ndrive.common.services.aidl.INaviInterface` / `INaviStateProvider`.
-- Библиотека **`navi_client`** (в MeterController и лаунчере) биндится к нему,
-  регистрирует колбэк, получает `DestinationInfo` (дистанция до цели, ETA) и
-  `InstructionInfo` (манёвр, дистанция до манёвра).
-- `MapProcessor` переводит колбэки в вызовы `MapBus` -> CAN. Гейт — свойство
-  `sys.gis_status` и `isNavigationRunning()`.
-- Сторонние/проекционные навигаторы (AMap/AutoNavi, CarLife, CLD, LuoTe) идут
-  через broadcast-обработчики ZHLogic — в основном статус и приглушение музыки.
+## Приборка (cluster)
 
-Важно: **Google Maps в Android Auto/HUR на приборку не идёт** — он не штатный
-навигатор и не шлёт AUTONAVI-broadcast.
+- `MapProcessor` (MeterController) подписывается `INaviStateCallback`, транзакции:
+  `onDestinationInfoCallback`(1), `onCurrentManeuverCallback`(2),
+  `onNextManeuverCallback`(3), `onNearbySchoolCallback`(4),
+  `onNextSpeedCameraCallback`(5), `onNextSpeedSignCallback`(6),
+  `onNextLaneInfoCallback`(7), `onMapScreenVisibilityChanged`(8).
+- Переводит их в `MapBus.sendNaviXxx()` → CAN. Гейт: `sys.gis_status` + `isNavigationRunning()`.
 
-## Что ГУ умеет послать на приборку
+### Что приборка умеет показать (CAN-поля)
+- Навигация: статус; иконка манёвра TBT (`MapIcon.getTBTValue`); иконка кольца;
+  дистанция до манёвра + прогресс-бар + единицы; дистанция до цели + единицы;
+  ETA часы/минуты; флаг смены дороги; **название дороги текстом** (0x38F,
+  до 6 символов unicode за кадр); статус GPS-сигнала; полосность; камеры; знаки скорости.
+- Медиа/телефон/источник — отдельные шины (MediaBus/PhoneBus/PanelSourceBus).
 
-- **Навигация:** статус; иконка манёвра TBT (фикс. набор, `MapIcon.getTBTValue`);
-  иконка кольца; дистанция до манёвра + прогресс-бар + единицы; дистанция до цели
-  + единицы; ETA часы/минуты; флаг смены дороги; **название дороги текстом**
-  (многокадровый «character transfer» на 0x38F); статус GPS-сигнала.
-- **Медиа:** имя источника, название трека, текущее/полное время, радио AM/FM.
-- **Телефон:** статус/тип звонка, имя абонента, номер, длительность.
-- **Источник/система:** индикатор источника, радио-действия, поиск станций, питание.
+## Броадкаст-навигаторы (AutoNavi/CareLand) — только статус
 
-## Как увидеть текущую реализацию (диагностика)
+- `ZHLogic/.../navi/NaviHandlerFactory` по умолчанию даёт `AutoNaviHandler`
+  (или `CldNaviHandler`, если `naviType == CLD_NAVI`).
+- `BaseNaviBroadcastHandler` слушает `AUTONAVI_STANDARD_BROADCAST_SEND`, но
+  `AutoNaviHandler.onNaviBroadcastReceiver` достаёт только `KEY_TYPE==10019`
+  (`EXTRA_STATE`: 8=старт ведения, 9=стоп, 13/14=звук, 2/3/4=exit/front/bg).
+  **Контент манёвра (иконка/дистанция) из броадкаста НЕ берётся.**
+- Вывод: AUTONAVI-broadcast годится лишь как сигнал «навигация идёт», не как источник стрелки.
 
-1. Проверить навигатор: `adb shell pm list packages | findstr /i "kartatech ndrive"`.
-2. Запустить: `adb shell am start -n com.kartatech.kartaauto.roctec.gac60ui/com.ndrive.mi9.Cor3MapActivity`, задать маршрут.
-3. Смотреть вывод в кластер: `adb logcat -s MapBus:* MapProcessor:*` — пойдут
-   `sendNaviIconTBT`, `sendNaviDist`, `sendNaviDestDistInfo`, `sendNaviMinitue`.
-   Идут логи, а приборка пуста -> включать отображение нави в настройках.
-   Логов нет -> ведение не стартовало / не тот навигатор.
+## AIDL-контракты (задел под рутовый вариант)
 
-## План эксперимента: навигация Android Auto -> приборка
+- HUD: `com.ndrive.common.services.aidl.INaviInterface` / `INaviStateProvider`.
+- Приборка: `com.zhonghong.navi_client.INaviStateInterface` + `INaviStateCallback`
+  (транзакции см. выше).
+- Конфиг HUD: `IArHudSet` (`setHUD_NAV/OffSt/BrightnessSt/AngleSt/HeightSt/ADAS...`).
 
-Цель: показать повороты Google Maps (через HUR) на штатной приборке (и, через неё,
-на HUD).
+## Практика из чата сообщества (Telegram, GAC GS8 gen2)
 
-Шаг 0 (диагностика точки входа). Выяснить, чем кормится кластер:
-- Подтвердить логами `MapBus`, что штатный навигатор его двигает (база для сравнения).
-- Проверить, двигает ли кластер **AUTONAVI-broadcast**: послать тестовый
-  `AUTONAVI_STANDARD_BROADCAST_SEND` с полями нави и смотреть, зашевелился ли
-  `MapBus`. Если да — путь через broadcast рабочий. Если нет — кластер слушает
-  только AIDL Karta (сложнее).
+- **Нав на приборке/HUD = штатная функция встроенного GIS (amap/«Карта»), есть только
+  на «ПИ»-прошивке (параллельный импорт с карплеем/HUR). На дилерских (ОД) — нет вообще.**
+- Приборка имеет несколько **режимов экрана, переключаемых кнопкой `VIEW` на руле**
+  (стандарт / круиз / визуализация авто / нав-вид).
+- **2ГИС** заявляет проецирование маршрута на HUD и на цифровую приборку через
+  Apple CarPlay и Android Auto — но на практике в чате это ещё не отлажено (вопросы без ответа).
+- Инженерное меню приборки (QNX):
+  - старое: экран «Расход топлива» → быстро ~10× `OK` → пароль `10110000` (вверх=0, вниз=1);
+  - новое (окт-2026): экран пробега → зажать `VIEW` (долгое +1 c) → быстро `ВВЕРХ→ВНИЗ→VIEW` за 5 c.
+  Это для конфигурации иконок/параметров, НЕ для включения карты.
 
-Шаг 1. Приёмник в gs8-lab: слушать `NavigationUpdateIntent` HUR
-(`com.andrerinas.headunitrevived.NAVIGATION_UPDATE`) — дистанция, манёвр, дорога, ETA.
+## Эмпирика (29.11.2026, в машине)
 
-Шаг 2. Конвертер: из данных HUR собрать `AUTONAVI_STANDARD_BROADCAST_SEND`
-(KEY_TYPE полей нави, маппинг манёвров AA -> коды AMap -> иконки кластера) и слать.
+- Компоненты на месте: «Карта» `com.kartatech...gac60ui` ✓, `MeterService` (priv-app) ✓.
+- Запустили штатную «Карту»: **на HUD появилась стрелка манёвра ✓**, на приборке — нет.
+  Причина вероятно: не было GPS-фикса/маршрута (под крышей) и/или не выбран нав-режим приборки (`VIEW`).
 
-Шаг 3. Проверка на приборке/HUD. Маппинг иконок подогнать по `MapIcon.getTBTValue`.
+## Как проверить без неба — фиктивный GPS (mock location)
 
-Варианты, если broadcast не доходит до кластера:
-- Прямая отправка CAN-кадров 0x33E/0x339/0x38F — нужен привилегированный доступ к
-  CAN-TX (MCU HAL), рискованно, уровень системы.
-- Подмена AIDL штатного навигатора — нельзя подделать пакет `com.kartatech...`.
+- gs8-lab (v0.3) умеет работать **mock-провайдером** `GPS_PROVIDER` и «везти» фиктивный
+  маршрут. Тогда штатная «Карта» строит маршрут и ведёт по фиктиву → приборка/HUD показывают нав.
+- Включить: Настройки → Для разработчиков → «Приложение для фиктивных местоположений» → gs8-lab.
+- Ограничение: если «Карта» читает GPS не через Android LocationManager, а напрямую из HAL, mock может не подхватиться — проверяем эмпирически.
 
-CAN-кадры приборки: 0x33E, 0x339, 0x38F (нави/медиа/телефон/текст), 0x351 (источник).
+## Вывод по «Android Auto → приборка/HUD»
+
+- **Без рута — нельзя:** контент манёвра завязан на AIDL «Карты» (зашитый пакет), а
+  броадкаст-путь даёт только статус.
+- **С рутом:** поднять сервис с теми же AIDL (NDrive для HUD, navi_client для приборки)
+  и кормить его из `NAVIGATION_UPDATE` HUR. Контракты известны.
+- **Без рута практично:** штатная «Карта» для приборки/HUD + Android Auto отдельно;
+  либо попробовать **2ГИС** как заявленный путь AA → HUD/Cluster.

@@ -47,6 +47,11 @@ public class MainActivity extends Activity {
     private int mFeedCount = 0;
     private String mAa = "—";   // состояние AA (HUR) по QUERY_STATE
     private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); mUi.postDelayed(this, 3000); } };
+    private boolean mMockOn = false;
+    private double mMockLat = 55.7900, mMockLon = 37.7700;  // старт: Измайлово (можно от реального фикса)
+    private float mMockBearing = 0f;    // 0 = на север
+    private float mMockSpeed = 8.3f;    // м/с (~30 км/ч)
+    private final Runnable mMockTick = new Runnable() { public void run() { pushMock(); mUi.postDelayed(this, 1000); } };
 
     // ------------------------------------------------------------------ UI
     @Override
@@ -59,7 +64,7 @@ public class MainActivity extends Activity {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS диагностика (v0.2)");
+        title.setText("GS8 Lab — GNSS диагностика (v0.3)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -73,6 +78,12 @@ public class MainActivity extends Activity {
 
         addBtn(root, "Настройки локации", v ->
                 startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+
+        addBtn(root, "Фикт. GPS (mock): старт/стоп", v -> toggleMock());
+        addBtn(root, "Настройки разработчика", v -> {
+            try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
+            catch (Exception e) { toast("Откройте Настройки → Для разработчиков вручную"); }
+        });
 
         mStatus = new TextView(this);
         mStatus.setTextSize(13);
@@ -97,7 +108,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); mUi.post(mAaPoll); render(); }
     @Override protected void onPause()  { super.onPause(); mUi.removeCallbacks(mAaPoll); }
-    @Override protected void onDestroy() { super.onDestroy(); stop(); }
+    @Override protected void onDestroy() { super.onDestroy(); stop(); stopMock(); }
 
     // ------------------------------------------------------------------ start/stop
     private boolean hasPerm() {
@@ -234,6 +245,49 @@ public class MainActivity extends Activity {
         } catch (Exception e) { mAa = "ошибка опроса"; }
     }
 
+    // ------------------------------------------------------------------ mock GPS
+    private void toggleMock() { if (mMockOn) stopMock(); else startMock(); }
+
+    private void startMock() {
+        try {
+            mLm.addTestProvider(LocationManager.GPS_PROVIDER, false, false, false, false, true, true, true, 0, 5);
+            mLm.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true);
+            if (mLastFix != null) { mMockLat = mLastFix.getLatitude(); mMockLon = mLastFix.getLongitude(); }
+            mMockOn = true;
+            mUi.post(mMockTick);
+            toast("Фикт. GPS включён (едем на север ~30 км/ч)");
+        } catch (SecurityException e) {
+            toast("Выберите gs8-lab: Настройки разработчика -> Приложение фикт. местоположений");
+        } catch (Exception e) { toast("mock err: " + e); }
+        render();
+    }
+
+    private void stopMock() {
+        mMockOn = false;
+        mUi.removeCallbacks(mMockTick);
+        try { mLm.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false); } catch (Exception ignore) {}
+        try { mLm.removeTestProvider(LocationManager.GPS_PROVIDER); } catch (Exception ignore) {}
+        render();
+    }
+
+    private void pushMock() {
+        double dist = mMockSpeed * 1.0;  // м за тик
+        double dLat = (dist / 111320.0) * Math.cos(Math.toRadians(mMockBearing));
+        double dLon = (dist / (111320.0 * Math.cos(Math.toRadians(mMockLat)))) * Math.sin(Math.toRadians(mMockBearing));
+        mMockLat += dLat; mMockLon += dLon;
+        Location loc = new Location(LocationManager.GPS_PROVIDER);
+        loc.setLatitude(mMockLat); loc.setLongitude(mMockLon);
+        loc.setAccuracy(5f); loc.setAltitude(150.0);
+        loc.setBearing(mMockBearing); loc.setSpeed(mMockSpeed);
+        loc.setTime(System.currentTimeMillis());
+        loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+        try { mLm.setTestProviderLocation(LocationManager.GPS_PROVIDER, loc); }
+        catch (Exception e) { toast("mock push err: " + e); stopMock(); return; }
+        mLastFix = loc;
+        if (mAutoFeed.isChecked()) sendToHur(loc);
+        render();
+    }
+
     // ------------------------------------------------------------------ render
     private void render() {
         StringBuilder sb = new StringBuilder();
@@ -245,6 +299,7 @@ public class MainActivity extends Activity {
         sb.append("HUR установлен: ").append(isInstalled(HUR_PKG) ? "да ✓" : "нет ✗").append('\n');
         sb.append("AA (HUR): ").append(mAa).append('\n');
         sb.append("Провайдеры: ").append(providers()).append('\n');
+        sb.append("Фикт. GPS (mock): ").append(mMockOn ? "ВКЛ" : "выкл").append('\n');
         sb.append("Отправлено в HUR: ").append(mFeedCount).append('\n');
         sb.append("TTFF: ").append(mTtffMs >= 0 ? (mTtffMs / 1000.0 + " c") : "—").append("\n\n");
 
