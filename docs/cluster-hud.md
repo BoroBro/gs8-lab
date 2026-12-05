@@ -3,6 +3,9 @@
 > Рабочие заметки по реверсу прошивки (ГУ 2023, V3.1-20230925, Android 9) + практика из чата.
 > Разобраны модули: MeterController, ZHLogic, ZHCanService, HUR 4.0.0.
 
+> ⚠️ **Разделы ниже до «РЕВИЗИЯ 05.12.2026» содержат два опровергнутых вывода**
+> (источник манёвров и адресат `bindService`). Актуальная картина — в разделе РЕВИЗИЯ в конце файла.
+
 ## TL;DR (с поправками к ранним выводам)
 
 - **HUD управляется ГУ** (ранее ошибочно писал «не управляется»). Есть отдельная
@@ -98,3 +101,160 @@
   и кормить его из `NAVIGATION_UPDATE` HUR. Контракты известны.
 - **Без рута практично:** штатная «Карта» для приборки/HUD + Android Auto отдельно;
   либо попробовать **2ГИС** как заявленный путь AA → HUD/Cluster.
+
+## Обновление (29.11.2026): mock-GPS и почему приборку не включить с ГУ
+
+Эмпирика через mock-GPS (gs8-lab v0.3 как провайдер `GPS_PROVIDER`):
+- Штатная «Карта» подхватила фиктивный фикс и повела маршрут (манёвр, дистанция, ETA).
+- **HUD показал стрелку манёвра ✓. Приборка — нет**, даже при переключении режимов кнопкой `VIEW`.
+
+Почему приборку не включить со стороны ГУ (из кода):
+- И приборка (MeterController `navi_client`), и HUD (ZHLogic `LuoTeNaviManager`) биндятся к
+  **одному** нав-сервису «Карты» через `com.ndrive.common.services.aidl.INaviInterface` и
+  вызывают **`setWidgetStateControl(provider)`** — это **один слушатель**: кто
+  зарегистрировался последним, тот и получает манёвры. Сейчас их забирает HUD.
+- **Штатной настройки «навигация на приборке» в прошивке нет** (ни ключа, ни свойства).
+- Режим/страницу приборки задаёт **сама приборка (QNX) кнопкой `VIEW`**: ГУ только читает
+  `IcmInfo.DisplayID`/`DisplayTheme`/`ICM_DispButtonSt`, а `IIcmSet` (HU→приборка) содержит
+  лишь конфиги (язык, единицы, предупреждения) — **сеттера нав-страницы нет**.
+- Прошивка 2024 (`ZHLogic_v2`) нав-архитектуру не меняет: те же обработчики, тот же ICM-интерфейс.
+
+**Вывод:** вывод навигации на приборку с ГУ «малой кровью» не включается — упирается в
+конфиг/прошивку самого кластер-MCU (QNX) и в одиночный `setWidgetStateControl`. HUD даёт
+стрелку манёвра и остаётся рабочим выводом.
+
+**Инструмент:** gs8-lab v0.3 с mock-GPS — переиспользуемый стенд для нав-тестов без неба.
+
+---
+
+# РЕВИЗИЯ 05.12.2026 — тракт определён точно, две прежние версии опровергнуты
+
+Перепроверено по дампу `DUMP_V3.1-20230925` (`system_a.bin`, debugfs → APK → androguard).
+Разобраны `ZHLogic.apk`, `ZHCanService.apk`, `MeterController.apk`, **`ZHLauncher.apk`**.
+
+## Что было неверно
+
+1. **«Карта → ZHLogic `LuoTeNaviManager` → AR-HUD»** — неверно.
+   `LuoTeNaviManager` биндится к «Карте» (`setPackage("com.kartatech.kartaauto.roctec.gac60ui")`),
+   но вызывает **единственный** метод `setHeadlightState(boolean)` — это тема день/ночь карты.
+   Манёвров он не передаёт.
+2. **«MeterController биндится к пакету «Карты»»** — неверно.
+   `NaviSubManager.initManager()` делает `setPackage("com.zhonghong.launcher")`.
+   Посредник — **ZHLauncher**, а не «Карта».
+
+## Действительный тракт
+
+```
+«Карта» automotive_roctec (com.kartatech.kartaauto.roctec.gac60ui, /system/priv-app)
+    │   NDrive AIDL com.ndrive.common.services.aidl.INaviInterface
+    │   ZHLauncher NaviManager → setWidgetStateControl(provider)
+    ▼
+ZHLauncher (com.zhonghong.launcher, sharedUserId=android.uid.system)
+  com.zhonghong.cardbar.service.NaviStateService
+    · implements com.ndrive.common.services.aidl.INaviStateProvider
+    · addNaviStateProvider(this) в NaviManager
+    · ВЕЕРНАЯ рассылка через RemoteCallbackList  ← не единственный слушатель
+    · AIDL com.zhonghong.navi_client.INaviStateInterface
+    · exported=true, permission ОТСУТСТВУЕТ, action com.zhonghong.navi_client_action
+    ▼
+MeterController  MapProcessor → MapBus → MeterCanBus → android.zhonghong.mcuservice.CanProxy
+    ▼
+CAN 0x339 / 0x33E / 0x351 / 0x38F / 0x381 / 0x399 / 0x3B1  →  приборка + AR-HUD
+```
+
+Поправка к прежнему выводу о «едином слушателе»: на участке ZHLauncher → клиенты стоит
+`RemoteCallbackList`, то есть **подписчиков может быть много**. Наше подключение
+не отбирает данные у MeterController. Единственный слушатель — только выше,
+на участке «Карта» → ZHLauncher (`setWidgetStateControl`).
+
+## Контракты
+
+`INaviStateInterface` (дескриптор `com.zhonghong.navi_client.INaviStateInterface`):
+
+| код | метод |
+|---|---|
+| 1 | `registerNaviStateCallback(INaviStateCallback)` |
+| 2 | `unregisterNaviStateCallback(INaviStateCallback)` |
+| 3 | `isNavigationRunning()` → boolean |
+
+Сеттеров нет → **втолкнуть свои манёвры через этот интерфейс нельзя, только читать.**
+
+`INaviStateCallback` (дескриптор `com.zhonghong.navi_client.INaviStateCallback`):
+
+| код | метод |
+|---|---|
+| 1 | `onDestinationInfoCallback(String)` |
+| 2 | `onCurrentManeuverCallback(String)` |
+| 3 | `onNextManeuverCallback(String)` |
+| 4 | `onNearbySchoolCallback(String)` |
+| 5 | `onNextSpeedCameraCallback(String)` |
+| 6 | `onNextSpeedSignCallback(int)` |
+| 7 | `onNextLaneInfoCallback(String)` |
+| 8 | `onMapScreenVisibilityChanged(boolean)` |
+
+Порядок объявления в .aidl менять нельзя — коды транзакций назначаются по порядку.
+
+## Схема данных (Gson-бины navi_client)
+
+`InstructionInfo` — манёвр (`onCurrentManeuverCallback` / `onNextManeuverCallback`):
+`direction` (String), `distance_to_instruction` (float, м), `instruction` (String),
+`street_name` (String), `exit_number` (int), `show_exit_number` (bool),
+`is_checkpoint` (bool), `is_destination` (bool).
+
+`DestinationInfo` — цель (`onDestinationInfoCallback`):
+`destination_name`, `distance_to_destination`, `remaining_time`, `arrival_time` (все String).
+
+## direction → код иконки TBT на CAN (MeterController `MapIcon`)
+
+| direction | TBT | direction | TBT |
+|---|---|---|---|
+| GoBackRight / GoBackWhenPossibleRight | 1 | GoRRoundaboutRight | 19 |
+| GoSharpRight | 2 | GoRRoundaboutAhead | 21 |
+| GoRight | 3 | GoRRoundaboutLeft | 23 |
+| GoSoftRight | 4 | GoBackRRoundabout | 25 |
+| GoAhead / GoAheadOnto / KeepAhead / KeepAheadOnto | 5 | ExitFerry | 26 |
+| GoSoftLeft | 6 | Destination | 30 |
+| GoLeft | 7 | EnterRRoundabout | 99 |
+| GoSharpLeft | 8 | EnterLRoundabout | 120 |
+| GoBackLeft / GoBackWhenPossibleLeft | 9 | GoLRoundaboutLeft | 132 |
+| GoBifurcationRight | 11 | GoLRoundaboutAhead | 133 |
+| GoBifurcationLeft | 12 | GoLRoundaboutRight | 134 |
+|  |  | GoBackLRoundabout | 135 |
+
+Неизвестный `direction` → `getTBTValue` возвращает 0.
+
+## Бонус: управление навигацией из обычного приложения (ЗАПИСЬ)
+
+`NaviStateService.onStartCommand` принимает `action=com.zhonghong.navi_client_action`
+и `putExtra("cmd", N)` — без permission, без рута:
+
+| cmd | действие |
+|---|---|
+| 10044 | `launchNavi()` — открыть штатную навигацию |
+| 10045 | если нав-приложение сверху — уйти на домашний экран |
+| 10046 | `stopNavigation()` — прекратить ведение |
+| 10047 | `searchHome()` — маршрут «домой» |
+| 10048 | стоп + поиск АЗС рядом |
+
+## Вывод по задаче «манёвры бокса на HUD»
+
+- **Читать штатный поток манёвров — можно без рута и без permission.** Это и делает сниффер.
+- **Втолкнуть свои манёвры в штатный тракт без рута — нельзя:** `INaviStateInterface`
+  не имеет сеттеров, а выше ZHLauncher биндится к «Карте» по жёстко заданному пакету.
+- **Рабочий путь без рута:** штатная «Карта» получает позицию от нашего mock-GPS
+  (то есть от бокса) и сама кормит HUD. Эмпирика 29.11 это подтвердила — стрелка на HUD была.
+  Остаётся вопрос постановки цели в «Карте»; `cmd 10047` (домой) и `10044` доступны.
+- **С рутом:** поднять сервис с AIDL `INaviStateProvider` и зарегистрировать его
+  в `NaviManager` вместо «Карты», либо подменить пакет «Карты». Контракты выше.
+
+## Сниффер (gs8-lab v0.4)
+
+`NaviSniffer` + реконструированные .aidl. Только чтение: `bindService` к
+`com.zhonghong.launcher` / `com.zhonghong.navi_client_action`, `registerNaviStateCallback`,
+журнал всех восьми колбэков с разбором полей и вычислением кода TBT.
+Параллельно пишет броадкасты HUR `NAVIGATION_UPDATE` и `AUTONAVI_STANDARD_BROADCAST_SEND` —
+чтобы сопоставить штатный поток с потоком из бокса по времени.
+
+Журнал: `/sdcard/Android/data/com.gs8.lab/files/navisniff-<дата>.log`
+(удаляется вместе с приложением). Кнопка «Журнал → logcat» дублирует файл в logcat
+под тегом `GS8Sniff` — так его удобно снять мостом: `adb logcat -d -s GS8Sniff`.

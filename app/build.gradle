@@ -8,8 +8,8 @@ android {
         applicationId "com.gs8.lab"
         minSdk 28
         targetSdk 28
-        versionCode 3
-        versionName "0.3"
+        versionCode 4
+        versionName "0.4"
     }
 
     signingConfigs {
@@ -27,6 +27,8 @@ android {
             signingConfig signingConfigs.release
         }
     }
+
+    buildFeatures { aidl true }
 
     lint { checkReleaseBuilds false; abortOnError false }
 

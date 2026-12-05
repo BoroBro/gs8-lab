@@ -8,11 +8,13 @@
 
     <queries>
         <package android:name="com.andrerinas.headunitrevived" />
+        <package android:name="com.zhonghong.launcher" />
+        <package android:name="com.kartatech.kartaauto.roctec.gac60ui" />
     </queries>
 
     <application
         android:allowBackup="true"
-        android:label="GS8 Lab — GPS"
+        android:label="GS8 Lab"
         android:icon="@android:drawable/ic_menu_mylocation"
         android:theme="@android:style/Theme.DeviceDefault">
 

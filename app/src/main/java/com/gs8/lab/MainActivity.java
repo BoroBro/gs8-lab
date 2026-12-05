@@ -25,7 +25,7 @@ import android.widget.TextView;
 
 import java.util.Locale;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements NaviSniffer.Listener {
 
     private static final String TAG = "GS8Lab";
     private static final String HUR_PKG = "com.andrerinas.headunitrevived";
@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
     private String mSatSummary = "спутники: —";
     private int mFeedCount = 0;
     private String mAa = "—";   // состояние AA (HUR) по QUERY_STATE
-    private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); mUi.postDelayed(this, 3000); } };
+    private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); NaviSniffer.get().pollRunning(); mUi.postDelayed(this, 3000); } };
     private boolean mMockOn = false;
     private double mMockLat = 55.7900, mMockLon = 37.7700;  // старт: Измайлово (можно от реального фикса)
     private float mMockBearing = 0f;    // 0 = на север
@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS диагностика (v0.3)");
+        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.4)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -84,6 +84,25 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
             catch (Exception e) { toast("Откройте Настройки → Для разработчиков вручную"); }
         });
+
+        TextView sniffTitle = new TextView(this);
+        sniffTitle.setText("— Сниффер штатной навигации (только чтение) —");
+        sniffTitle.setTextSize(14);
+        root.addView(sniffTitle);
+
+        addBtn(root, "Сниффер: старт", v -> {
+            NaviSniffer.get().start(this, this);
+            toast("журнал: " + NaviSniffer.get().logPath());
+        });
+        addBtn(root, "Сниффер: стоп", v -> NaviSniffer.get().stop());
+        addBtn(root, "Журнал → logcat (тег GS8Sniff)", v -> {
+            NaviSniffer.get().dumpToLogcat();
+            toast("вылито в logcat, тег GS8Sniff");
+        });
+        addBtn(root, "Запустить штатную «Карту» (запись)", v ->
+                NaviSniffer.get().sendCmd(NaviSniffer.CMD_OPEN_NAVIGATION));
+        addBtn(root, "Остановить ведение (запись)", v ->
+                NaviSniffer.get().sendCmd(NaviSniffer.CMD_STOP_NAVIGATION));
 
         mStatus = new TextView(this);
         mStatus.setTextSize(13);
@@ -315,7 +334,29 @@ public class MainActivity extends Activity {
         } else {
             sb.append("ФИКС: пока нет\n\n");
         }
-        sb.append(mSatSummary);
+        sb.append(mSatSummary).append("\n\n");
+
+        NaviSniffer sn = NaviSniffer.get();
+        sb.append("—— СНИФФЕР НАВИГАЦИИ ——\n");
+        sb.append("ZHLauncher: ").append(isInstalled("com.zhonghong.launcher") ? "есть ✓" : "НЕТ ✗").append('\n');
+        sb.append("«Карта»: ").append(isInstalled("com.kartatech.kartaauto.roctec.gac60ui") ? "есть ✓" : "НЕТ ✗").append('\n');
+        sb.append("Связь: ").append(sn.bindState).append('\n');
+        sb.append("isNavigationRunning: ").append(sn.naviRunning).append('\n');
+        sb.append("событий AIDL: ").append(sn.evCount)
+          .append("  HUR: ").append(sn.hurCount)
+          .append("  AUTONAVI: ").append(sn.autonaviCount).append('\n');
+        sb.append("журнал: ").append(sn.logPath()).append("\n\n");
+        sb.append("манёвр:    ").append(sn.lastManeuver).append('\n');
+        sb.append("следующий: ").append(sn.lastNextManeuver).append('\n');
+        sb.append("цель:      ").append(sn.lastDestination).append('\n');
+        sb.append("полосы:    ").append(sn.lastLane).append('\n');
+        sb.append("знак:      ").append(sn.lastSpeedSign).append('\n');
+        sb.append("камера:    ").append(sn.lastCamera).append('\n');
+        sb.append("HUR:       ").append(sn.lastHur).append('\n');
+        sb.append("AUTONAVI:  ").append(sn.lastAutonavi).append("\n\n");
+        sb.append("—— последние события ——\n");
+        synchronized (sn.tail) { for (String l : sn.tail) sb.append(l).append('\n'); }
+
         mStatus.setText(sb.toString());
     }
 
@@ -325,6 +366,8 @@ public class MainActivity extends Activity {
             return ps == null || ps.isEmpty() ? "—" : android.text.TextUtils.join(", ", ps);
         } catch (Exception e) { return "—"; }
     }
+
+    @Override public void onSniffUpdate() { mUi.post(this::render); }
 
     private boolean isInstalled(String pkg) {
         try { getPackageManager().getPackageInfo(pkg, 0); return true; }
