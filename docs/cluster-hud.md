@@ -280,3 +280,89 @@ CAN 0x339 / 0x33E / 0x351 / 0x38F / 0x381 / 0x399 / 0x3B1  →  приборка
 Журнал: `/sdcard/Android/data/com.gs8.lab/files/navisniff-<дата>.log`
 (удаляется вместе с приложением). Кнопка «Журнал → logcat» дублирует файл в logcat
 под тегом `GS8Sniff` — так его удобно снять мостом: `adb logcat -d -s GS8Sniff`.
+
+---
+
+# Эмпирика 05.12.2026 — снят живой поток штатной навигации
+
+ГУ `full_ac8x_demo-userdebug 9 PI`, штатная «Карта» ведёт маршрут, сниффер gs8-lab
+подписан на `NaviStateService`. Поездка ~5 минут по Измайлово, журнал 443 строки.
+
+## Подписка работает без рута
+
+```
+bindService(com.zhonghong.launcher / com.zhonghong.navi_client_action) -> true
+onServiceConnected: ComponentInfo{com.zhonghong.launcher/
+                    com.zhonghong.cardbar.service.NaviStateService}
+registerNaviStateCallback OK
+```
+
+Реконструированные .aidl приняты прошивкой: дескриптор совпал, коды транзакций верны —
+каждый колбэк пришёл в свой канал с осмысленными полями.
+
+## Темп потока (окно 290,6 с)
+
+| канал | кадров | темп |
+|---|---|---|
+| `onCurrentManeuverCallback` | 207 | медиана интервала **1,02 с** |
+| `onDestinationInfoCallback` | 208 | 1 Гц |
+| `onNextManeuverCallback` | 17 | только при смене манёвра |
+| `onNextLaneInfoCallback` | 3 | только где есть разметка |
+| школы, камеры, знаки скорости | 0 | не встретились |
+
+Провалов больше 3 с — 12 штук, максимум 14,1 с. То есть **1 Гц с редкими паузами**;
+HUD штатно питается именно этим темпом, и визуально этого достаточно.
+
+## Таблица иконок покрывает реальность полностью
+
+За поездку встретились только `GoLeft` (118), `GoRight` (87), `GoSoftLeft` (7) —
+все три есть в `MapIcon` (7, 3, 6). Остальные 12 кадров несли `instruction: null`.
+Ни одного неизвестного значения.
+
+## Пустые и частичные кадры — норма
+
+Потребитель штатно получает и терпит:
+
+- `instruction: null`, `street_name: null` — в моменты пересчёта маршрута;
+- `instruction` есть, `street_name: null` — манёвр уже известен, улица ещё нет.
+
+Это важно для возможной подстановки: заполнять все поля не обязательно.
+
+## Полосность — массив, а не объект
+
+`onNextLaneInfoCallback` отдаёт JSON-массив элементов двух типов:
+
+```json
+[{"lane_type":"lane","active_directions":[],"inactive_directions":["STRAIGHT"],
+  "types":[],"forming_ending":[],"negative_flow":true},
+ {"lane_type":"divider","divider":"SINGLE_SOLID_LINE","is_active":true},
+ {"lane_type":"lane","active_directions":["RIGHT"],"inactive_directions":[],
+  "types":[],"forming_ending":[],"negative_flow":false}]
+```
+
+`lane_type` — `lane` или `divider`; у разделителя `divider` принимает значения вида
+`SINGLE_SOLID_LINE`, `INTERRUPTED_WITH_LONG_LINES`. Пустой массив `[]` — полосность снята.
+
+## Смена манёвра
+
+Дистанция считается вниз кадр за кадром, затем мгновенно переключается на следующий:
+
+```
+GoRight (TBT=3) через 52 м | Окружной проезд
+GoRight (TBT=3) через 41 м
+GoRight (TBT=3) через 24 м
+GoRight (TBT=3) через 16 м
+GoRight (TBT=3) через  9 м
+GoRight (TBT=3) через 371 м | Измайловское шоссе   ← смена
+```
+
+## Попутные уточнения
+
+- `sys.gis_status` пуст **даже когда ведение идёт** и HUD рисует стрелку.
+  Прежняя догадка, что это гейт MapProcessor, не подтвердилась.
+- `logcat` для съёма потока не годится: буфер забивается системой и прокручивается,
+  за 3 минуты от 224 кадров уцелело 7. Файловый журнал приложения — единственный
+  надёжный источник.
+- Цель приходит дважды: сперва только `destination_name`, следом полный кадр.
+- `distance_to_destination` — строка в метрах, `remaining_time` — локализованная
+  строка вида `4мин`.
