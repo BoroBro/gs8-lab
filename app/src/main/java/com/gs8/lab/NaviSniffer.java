@@ -64,7 +64,9 @@ public class NaviSniffer {
     public static final int CMD_GO_HOME          = 10047;
     public static final int CMD_FIND_GAS_STATION = 10048;
 
-    /** direction → код иконки TBT на CAN. Снято из MeterController MapIcon. */
+    /** instruction → код иконки TBT на CAN. Снято из MeterController MapIcon;
+     *  подтверждено по байткоду: MapProcessor$1 вызывает getTBTValue(getInstruction()).
+     *  В JSON есть ещё поле direction ("LEFT"/"RIGHT") — это грубая сторона, НЕ ключ таблицы. */
     private static final Map<String, Integer> TBT = new HashMap<>();
     static {
         TBT.put("GoLeft", 7);                   TBT.put("GoRight", 3);
@@ -250,12 +252,13 @@ public class NaviSniffer {
         String s = json;
         try {
             JSONObject o = new JSONObject(json);
-            String dir = o.optString("direction");
-            Integer tbt = TBT.get(dir);
-            s = dir + " (TBT=" + (tbt == null ? "НЕТ В КАРТЕ" : tbt) + ") через "
-              + o.optDouble("distance_to_instruction", -1) + " м"
+            String instr = o.optString("instruction");
+            String dir   = o.optString("direction");
+            Integer tbt  = TBT.get(instr);
+            s = instr + " (TBT=" + (tbt == null ? "НЕТ В ТАБЛИЦЕ" : tbt) + ")"
+              + " через " + String.format(Locale.US, "%.0f", o.optDouble("distance_to_instruction", -1)) + " м"
               + " | " + o.optString("street_name")
-              + " | \"" + o.optString("instruction") + "\""
+              + " | сторона " + dir
               + (o.optBoolean("show_exit_number") ? " | выход " + o.optInt("exit_number") : "")
               + (o.optBoolean("is_destination") ? " | ЦЕЛЬ" : "")
               + (o.optBoolean("is_checkpoint") ? " | точка маршрута" : "");

@@ -64,7 +64,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.4)");
+        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.5)");
         title.setTextSize(18);
         root.addView(title);
 

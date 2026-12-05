@@ -204,7 +204,29 @@ CAN 0x339 / 0x33E / 0x351 / 0x38F / 0x381 / 0x399 / 0x3B1  →  приборка
 `DestinationInfo` — цель (`onDestinationInfoCallback`):
 `destination_name`, `distance_to_destination`, `remaining_time`, `arrival_time` (все String).
 
-## direction → код иконки TBT на CAN (MeterController `MapIcon`)
+## instruction → код иконки TBT на CAN (MeterController `MapIcon`)
+
+Эмпирика 05.12.2026 (сниффер на живом ГУ): в JSON манёвра приходят **два** поля —
+`instruction` со значениями вида `GoLeft` и `direction` с грубой стороной `LEFT`/`RIGHT`.
+Ключом таблицы ниже служит **`instruction`**; подтверждено по байткоду:
+`MapProcessor$1.onCurrentManeuverCallback` вызывает `getTBTValue(p7.getInstruction())`.
+Пример реального кадра:
+
+```json
+{"instruction":"GoLeft","direction":"LEFT","is_destination":false,
+ "is_checkpoint":false,"show_exit_number":false,"exit_number":1,
+ "street_name":"Зверинецкая улица","distance_to_instruction":65.475204}
+```
+
+`onDestinationInfoCallback` приходит дважды — сперва только с именем цели, затем полностью:
+
+```json
+{"destination_name":"Измайловское шоссе","distance_to_destination":"1928.9175",
+ "arrival_time":"15:16","remaining_time":"5мин"}
+```
+
+Дистанция до цели — строка в метрах, время — локализованная строка.
+
 
 | direction | TBT | direction | TBT |
 |---|---|---|---|
