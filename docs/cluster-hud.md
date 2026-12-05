@@ -417,3 +417,65 @@ GoRight (TBT=3) через 371 м | Измайловское шоссе   ← с
 
 Это не дефект: цель остаётся активной, пока её не отменили. Так же объясняется
 «перепрокладка маршрута» при проезде мимо точки.
+
+---
+
+# Почему HUR не отдавал манёвры (05.12.2026) — баг в HUR 4.0.0
+
+За две поездки приёмник `com.andrerinas.headunitrevived.NAVIGATION_UPDATE` не получил
+ни одного кадра. Причина не в навигаторе на боксе.
+
+## Рассылка защищена permission
+
+`HUR 4.0.0`, класс `com.andrerinas.openheadunit.aap.f`, метод `n`:
+
+```java
+this.a.getApplicationContext().sendBroadcast(
+    new u1.c(/* distance, time, road, next_event, action_text, turn_side, ... */),
+    "com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE");
+```
+
+Второй аргумент — `receiverPermission`: кадр получат только приложения,
+которым это разрешение выдано.
+
+## А разрешение не объявлено
+
+Манифест HUR объявляет **другое** имя — под старым именем пакета:
+
+| что | имя | уровень |
+|---|---|---|
+| объявлено в манифесте | `com.andrerinas.openheadunit.permission.NAVIGATION_UPDATE` | signature (0x2) |
+| используется в коде | `com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE` | не объявлено нигде |
+
+Проверено на устройстве:
+
+```
+$ pm list permissions | grep -i -e navigation_update -e andrerinas
+permission:com.andrerinas.headunitrevived.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+permission:com.andrerinas.openheadunit.permission.NAVIGATION_UPDATE
+```
+
+Имени из кода в системе нет. Для неопределённого разрешения `checkPermission`
+возвращает отказ всем, то есть **броадкаст манёвров HUR 4.0.0 не доходит ни до кого** —
+это не наша специфика, а общий дефект версии. Похоже на незавершённое переименование
+пакета `openheadunit` → `headunitrevived`.
+
+## Обход без рута
+
+Раз имя не объявлено ни одним пакетом, его может объявить наше приложение — тогда
+система выдаёт разрешение ему же, и приёмник проходит проверку:
+
+```xml
+<permission
+    android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE"
+    android:protectionLevel="normal" />
+<uses-permission android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE" />
+```
+
+Добавлено в gs8-lab 0.7 и GS8-Nav-TBox 1.3. Оговорка: если в будущей версии HUR
+объявит это имя сама (тем более на уровне signature), владение определением будет
+зависеть от порядка установки — тогда обход придётся пересмотреть.
+
+Разрешение `...openheadunit...` объявлено на уровне signature, получить его сторонним
+приложением нельзя; `uses-permission` для него добавлен на случай старых сборок HUR,
+которые могли рассылать под тем именем, и безвреден, если не выдаётся.
