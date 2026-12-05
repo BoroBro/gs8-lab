@@ -121,8 +121,13 @@ public class NaviSniffer {
     // ------------------------------------------------------------ управление
 
     public void start(Context ctx, Listener l) {
-        mCtx = ctx.getApplicationContext();
         mListener = l;
+        if (mBound) {                       // защита от повторного нажатия «старт»
+            line("старт проигнорирован: сниффер уже подключён");
+            push();
+            return;
+        }
+        mCtx = ctx.getApplicationContext();
         openLog();
         line("---- старт сниффера, прошивка ГУ: " + android.os.Build.DISPLAY + " ----");
 
