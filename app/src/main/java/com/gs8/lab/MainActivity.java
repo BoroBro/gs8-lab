@@ -48,6 +48,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
     private String mAa = "—";   // состояние AA (HUR) по QUERY_STATE
     private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); NaviSniffer.get().pollRunning(); mUi.postDelayed(this, 3000); } };
     private boolean mMockOn = false;
+    private String mHudResult = "";
     private double mMockLat = 55.7900, mMockLon = 37.7700;  // старт: Измайлово (можно от реального фикса)
     private float mMockBearing = 0f;    // 0 = на север
     private float mMockSpeed = 8.3f;    // м/с (~30 км/ч)
@@ -103,6 +104,18 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
                 NaviSniffer.get().sendCmd(NaviSniffer.CMD_OPEN_NAVIGATION));
         addBtn(root, "Остановить ведение (запись)", v ->
                 NaviSniffer.get().sendCmd(NaviSniffer.CMD_STOP_NAVIGATION));
+
+        TextView hudTitle = new TextView(this);
+        hudTitle.setText("— ТЕСТ вывода на HUD/приборку (эксперимент) —");
+        hudTitle.setTextSize(14);
+        root.addView(hudTitle);
+
+        addBtn(root, "Послать на HUD стрелку «прямо» (кадр 0x33E)", v -> {
+            String res = HudInjectTest.sendTbtIcon(this, 5);
+            mHudResult = res;
+            toast("готово, см. отчёт внизу");
+            render();
+        });
 
         mStatus = new TextView(this);
         mStatus.setTextSize(13);
@@ -356,6 +369,10 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         sb.append("AUTONAVI:  ").append(sn.lastAutonavi).append("\n\n");
         sb.append("—— последние события ——\n");
         synchronized (sn.tail) { for (String l : sn.tail) sb.append(l).append('\n'); }
+
+        if (!mHudResult.isEmpty()) {
+            sb.append("\n—— ТЕСТ HUD ——\n").append(mHudResult);
+        }
 
         mStatus.setText(sb.toString());
     }
