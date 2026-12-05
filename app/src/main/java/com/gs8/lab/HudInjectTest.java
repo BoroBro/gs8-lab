@@ -1,6 +1,8 @@
 package com.gs8.lab;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import java.lang.reflect.Method;
@@ -10,77 +12,119 @@ import dalvik.system.DexClassLoader;
 /**
  * ТЕСТ вывода манёвра на приборку/HUD — экспериментальный, только по кнопке.
  *
- * Идея: не собирать CAN-кадр руками (риск кривого кадра), а загрузить РОДНЫЕ классы
- * штатного MeterController и вызвать его же метод отправки. Кадр строит и шлёт
- * заводской код — формат гарантированно верный.
+ * Не собираем CAN-кадр руками (риск кривого кадра), а грузим РОДНЫЕ классы штатного
+ * MeterController и зовём его же методы. Кадр строит и шлёт заводской код.
  *
- * Цепочка, которую повторяем (снято из прошивки V3.1-20230925):
- *   MeterCanBus.getCanBus().sendModule33E(8, 8, icon)
- *     -> AcuSender33E (moduleId 0x33E08)
- *       -> android.zhonghong.mcuservice.CanProxy.sendCanDataToMcu(byte[])  -> MCU
+ * Цепочка (прошивка V3.1-20230925):
+ *   new MapBus() -> MeterCanBus.getCanBus() -> sendModuleXXX (накопление полей в кадре)
+ *     -> android.zhonghong.mcuservice.CanProxy.sendCanDataToMcu(byte[]) -> MCU
  *
- * icon = 5 — по таблице MapIcon это "GoAhead" ("прямо"), самый безобидный манёвр.
- *
- * Это ЗАПИСЬ в MCU (дисплейное поле, к управлению машиной отношения не имеет).
- * Обратимо: при активной штатной навигации поле перезатрётся в цикле 1 Гц,
- * иначе сбрасывается само / циклом зажигания.
- *
- * Параллельно это проверка: пройдёт ли наш UID к HIDL HAL
- * android.hardware.zhmcucomm@1.0::IZhMcucomm при permissive SELinux. Если нет —
- * увидим исключение на шаге Б, и значит без системных прав никак.
+ * Поля — только дисплейные, к управлению машиной отношения не имеют. Обратимо.
+ * Проверка 05.12.2026: обычный /data-UID прошёл к HAL (permissive SELinux), кадр ушёл.
  */
 public class HudInjectTest {
 
     public static final String TAG = "GS8HudTest";
     private static final String MC_APK = "/system/priv-app/MeterController/MeterController.apk";
     private static final String CLS_BUS = "com.zhonghong.meter.can.module.MeterCanBus";
+    private static final String CLS_MAPBUS = "com.zhonghong.meter.bridge.MapBus";
 
-    /** Шлёт один кадр TBT-иконки = значение. Возвращает пошаговый отчёт. */
+    public static volatile String demoStatus = "";
+    private static volatile boolean demoRunning = false;
+
+    /** Одиночный кадр TBT-иконки = значение. Пошаговый отчёт. */
     public static String sendTbtIcon(Context ctx, int icon) {
         StringBuilder r = new StringBuilder();
-        Object bus;
         Class<?> busCls;
-
-        // Шаг А — загрузить родной класс MeterCanBus
+        Object bus;
         try {
-            DexClassLoader dcl = new DexClassLoader(
-                    MC_APK,
-                    ctx.getCodeCacheDir().getAbsolutePath(),
-                    null,
+            DexClassLoader dcl = new DexClassLoader(MC_APK,
+                    ctx.getCodeCacheDir().getAbsolutePath(), null,
                     HudInjectTest.class.getClassLoader());
             busCls = dcl.loadClass(CLS_BUS);
             r.append("А. класс MeterCanBus загружен ✓\n");
         } catch (Throwable t) {
             r.append("А. загрузка класса УПАЛА: ").append(t).append('\n');
-            Log.w(TAG, "step A", t);
-            return r.toString();
+            Log.w(TAG, "A", t); return r.toString();
         }
-
-        // Шаг Б — получить экземпляр (здесь создаётся CanProxy -> коннект к HAL)
         try {
-            Method getBus = busCls.getDeclaredMethod("getCanBus");
-            getBus.setAccessible(true);
-            bus = getBus.invoke(null);
-            r.append("Б. getCanBus() + CanProxy ✓ (HAL доступен)\n");
+            Method g = busCls.getDeclaredMethod("getCanBus"); g.setAccessible(true);
+            bus = g.invoke(null);
+            r.append("Б. getCanBus()+CanProxy ✓ (HAL доступен)\n");
         } catch (Throwable t) {
             Throwable c = t.getCause() != null ? t.getCause() : t;
-            r.append("Б. getCanBus()/CanProxy УПАЛ: ").append(c).append('\n');
-            r.append("   => похоже, нашему UID к HAL хода нет, нужен системный UID/рут\n");
-            Log.w(TAG, "step B", t);
-            return r.toString();
+            r.append("Б. getCanBus()/CanProxy УПАЛ: ").append(c).append('\n')
+             .append("   => нашему UID к HAL хода нет, нужен системный UID/рут\n");
+            Log.w(TAG, "B", t); return r.toString();
         }
-
-        // Шаг В — отправить кадр 0x33E, поле TBT (bitOffset 8, длина 8), значение icon
         try {
-            Method send = busCls.getMethod("sendModule33E", int.class, int.class, int.class);
-            send.invoke(bus, 8, 8, icon);
-            r.append("В. sendModule33E(8,8,").append(icon).append(") отправлен ✓\n");
-            r.append("   -> смотри на HUD/приборку: иконка манёвра\n");
+            Method s = busCls.getMethod("sendModule33E", int.class, int.class, int.class);
+            s.invoke(bus, 8, 8, icon);
+            r.append("В. sendModule33E(8,8,").append(icon).append(") ушёл ✓\n");
         } catch (Throwable t) {
             Throwable c = t.getCause() != null ? t.getCause() : t;
             r.append("В. отправка УПАЛА: ").append(c).append('\n');
-            Log.w(TAG, "step C", t);
+            Log.w(TAG, "C", t);
         }
         return r.toString();
+    }
+
+    /**
+     * Демо «ведение»: ~durSec секунд, раз в секунду шлёт через родной MapBus набор полей
+     * одного манёвра — статус «идёт», иконка «прямо», единицы=метры, убывающую дистанцию.
+     * Повторяет штатный MapProcessor.onCurrentManeuverCallback. Останавливается сам.
+     */
+    public static void runManeuverDemo(Context ctx, int durSec, Runnable onUpdate) {
+        if (demoRunning) { demoStatus = "демо уже идёт"; onUpdate.run(); return; }
+        final Context app = ctx.getApplicationContext();
+        final Handler ui = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            demoRunning = true;
+            try {
+                DexClassLoader dcl = new DexClassLoader(MC_APK,
+                        app.getCodeCacheDir().getAbsolutePath(), null,
+                        HudInjectTest.class.getClassLoader());
+                Class<?> mb = dcl.loadClass(CLS_MAPBUS);
+                Object bus = mb.getConstructor().newInstance();   // new MapBus() -> MeterCanBus+CanProxy
+
+                Method st     = mb.getMethod("sendNaviSt", int.class);
+                Method road   = mb.getMethod("sendRoadChangeFlag", int.class);
+                Method unit   = mb.getMethod("sendNaviDistUnit", int.class);
+                Method dist   = mb.getMethod("sendNaviDist", int.class);
+                Method icon   = mb.getMethod("sendNaviIconTBT", int.class);
+
+                post(ui, onUpdate, "демо: MapBus создан ✓ (HAL доступен), шлю серию…");
+
+                int d = 300;
+                for (int i = 0; i < durSec && demoRunning; i++) {
+                    st.invoke(bus, 3);           // навигация идёт (цель есть)
+                    road.invoke(bus, 0);         // флаг смены дороги
+                    unit.invoke(bus, 1);         // метры
+                    dist.invoke(bus, d);         // дистанция до манёвра
+                    icon.invoke(bus, 5);         // GoAhead = «прямо»
+                    post(ui, onUpdate, "демо: кадр " + (i + 1) + "/" + durSec
+                            + "  иконка=прямо, " + d + " м");
+                    d -= 15; if (d < 10) d = 10;
+                    Thread.sleep(1000);
+                }
+                // сброс: навигация завершена
+                try { st.invoke(bus, 4); } catch (Throwable ignore) {}
+                post(ui, onUpdate, "демо завершено, поля сброшены (sendNaviSt=4)");
+            } catch (Throwable t) {
+                Throwable c = t.getCause() != null ? t.getCause() : t;
+                Log.w(TAG, "demo", t);
+                post(ui, onUpdate, "демо УПАЛО: " + c);
+            } finally {
+                demoRunning = false;
+            }
+        }, "hud-demo").start();
+    }
+
+    public static void stopDemo() { demoRunning = false; }
+
+    private static void post(Handler ui, Runnable onUpdate, String s) {
+        demoStatus = s;
+        Log.i(TAG, s);
+        ui.post(onUpdate);
     }
 }

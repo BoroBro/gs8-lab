@@ -65,71 +65,95 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.7)");
+        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.8)");
         title.setTextSize(18);
         root.addView(title);
 
-        addBtn(root, "Старт GNSS", v -> start());
-        addBtn(root, "Стоп", v -> stop());
-        addBtn(root, "Отправить фикс в HUR", v -> feedToHur());
+        // Контейнер секций в прокрутке (сверху), чтобы лог снизу был виден
+        ScrollView topScroll = new ScrollView(this);
+        LinearLayout groups = new LinearLayout(this);
+        groups.setOrientation(LinearLayout.VERTICAL);
+        topScroll.addView(groups);
+        root.addView(topScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // --- Группа: GNSS ---
+        LinearLayout gGnss = addSection(groups, "GNSS / фикс / mock", true);
+        addBtn(gGnss, "Старт GNSS", v -> start());
+        addBtn(gGnss, "Стоп", v -> stop());
+        addBtn(gGnss, "Отправить фикс в HUR", v -> feedToHur());
         mAutoFeed = new CheckBox(this);
         mAutoFeed.setText("Авто-отправка каждого фикса в HUR");
-        root.addView(mAutoFeed);
-
-        addBtn(root, "Настройки локации", v ->
+        gGnss.addView(mAutoFeed);
+        addBtn(gGnss, "Настройки локации", v ->
                 startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
-
-        addBtn(root, "Фикт. GPS (mock): старт/стоп", v -> toggleMock());
-        addBtn(root, "Настройки разработчика", v -> {
+        addBtn(gGnss, "Фикт. GPS (mock): старт/стоп", v -> toggleMock());
+        addBtn(gGnss, "Настройки разработчика", v -> {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)); }
             catch (Exception e) { toast("Откройте Настройки → Для разработчиков вручную"); }
         });
 
-        TextView sniffTitle = new TextView(this);
-        sniffTitle.setText("— Сниффер штатной навигации (только чтение) —");
-        sniffTitle.setTextSize(14);
-        root.addView(sniffTitle);
-
-        addBtn(root, "Сниффер: старт", v -> {
+        // --- Группа: сниффер ---
+        LinearLayout gSniff = addSection(groups, "Сниффер штатной навигации (чтение)", true);
+        addBtn(gSniff, "Сниффер: старт", v -> {
             NaviSniffer.get().start(this, this);
             toast("журнал: " + NaviSniffer.get().logPath());
         });
-        addBtn(root, "Сниффер: стоп", v -> NaviSniffer.get().stop());
-        addBtn(root, "Журнал → logcat (тег GS8Sniff)", v -> {
+        addBtn(gSniff, "Сниффер: стоп", v -> NaviSniffer.get().stop());
+        addBtn(gSniff, "Журнал → logcat (тег GS8Sniff)", v -> {
             NaviSniffer.get().dumpToLogcat();
             toast("вылито в logcat, тег GS8Sniff");
         });
-        addBtn(root, "Запустить штатную «Карту» (запись)", v ->
+        addBtn(gSniff, "Запустить штатную «Карту» (запись)", v ->
                 NaviSniffer.get().sendCmd(NaviSniffer.CMD_OPEN_NAVIGATION));
-        addBtn(root, "Остановить ведение (запись)", v ->
+        addBtn(gSniff, "Остановить ведение (запись)", v ->
                 NaviSniffer.get().sendCmd(NaviSniffer.CMD_STOP_NAVIGATION));
 
-        TextView hudTitle = new TextView(this);
-        hudTitle.setText("— ТЕСТ вывода на HUD/приборку (эксперимент) —");
-        hudTitle.setTextSize(14);
-        root.addView(hudTitle);
-
-        addBtn(root, "Послать на HUD стрелку «прямо» (кадр 0x33E)", v -> {
-            String res = HudInjectTest.sendTbtIcon(this, 5);
-            mHudResult = res;
+        // --- Группа: тест вывода на HUD ---
+        LinearLayout gHud = addSection(groups, "ТЕСТ вывода на HUD/приборку (эксперимент)", true);
+        addBtn(gHud, "Одиночный кадр: стрелка «прямо» (0x33E)", v -> {
+            mHudResult = HudInjectTest.sendTbtIcon(this, 5);
             toast("готово, см. отчёт внизу");
             render();
         });
+        addBtn(gHud, "Демо манёвра 15с (статус+иконка+дистанция)", v -> {
+            HudInjectTest.runManeuverDemo(this, 15, () -> { mHudResult = HudInjectTest.demoStatus; render(); });
+            toast("демо запущено");
+        });
+        addBtn(gHud, "Стоп демо", v -> HudInjectTest.stopDemo());
 
+        // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
         mStatus.setTextSize(13);
         mStatus.setTypeface(android.graphics.Typeface.MONOSPACE);
         mStatus.setTextColor(Color.parseColor("#00C853"));
         mStatus.setBackgroundColor(Color.BLACK);
         mStatus.setPadding(12, 12, 12, 12);
-        ScrollView sv = new ScrollView(this);
-        sv.addView(mStatus);
-        root.addView(sv, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        ScrollView logScroll = new ScrollView(this);
+        logScroll.addView(mStatus);
+        root.addView(logScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 2f));
 
         setContentView(root);
         render();
+    }
+
+    private LinearLayout addSection(LinearLayout parent, String title, boolean collapsed) {
+        final Button header = new Button(this);
+        header.setAllCaps(false);
+        header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+        header.setText((collapsed ? "\u25B6 " : "\u25BC ") + title);
+        header.setOnClickListener(v -> {
+            boolean vis = body.getVisibility() == View.VISIBLE;
+            body.setVisibility(vis ? View.GONE : View.VISIBLE);
+            header.setText((vis ? "\u25B6 " : "\u25BC ") + title);
+        });
+        parent.addView(header);
+        parent.addView(body);
+        return body;
     }
 
     private void addBtn(LinearLayout p, String t, View.OnClickListener l) {
