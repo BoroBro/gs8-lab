@@ -65,7 +65,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.8)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.9)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -121,6 +121,30 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
             toast("демо запущено");
         });
         addBtn(gHud, "Стоп демо", v -> HudInjectTest.stopDemo());
+
+        // --- Группа: TSR / лимит скорости на HUD ---
+        final TsrLab tsr = TsrLab.get();
+        tsr.setOnUpdate(() -> render());
+        LinearLayout gTsr = addSection(groups, "TSR: лимит скорости на HUD (шаги 0-2)", true);
+        addBtn(gTsr, "Ш0 (чтение): старт лога CAN 931/996", v -> tsr.startListening(this));
+        addBtn(gTsr, "Ш0: стоп лога", v -> tsr.stopListening());
+        CheckBox cbAll = new CheckBox(this);
+        cbAll.setText("Ш0: писать изменения ВСЕХ head (сниффинг, больше нагрузка)");
+        cbAll.setOnCheckedChangeListener((b, on) -> tsr.logAll = on);
+        gTsr.addView(cbAll);
+        addBtn(gTsr, "Ш1 (запись): показ TSR на HUD ВКЛ (cmd 1519=1)", v -> { tsr.hudTsrDisplay(this, 1); render(); });
+        addBtn(gTsr, "Ш1: показ TSR на HUD ВЫКЛ (cmd 1519=0)", v -> { tsr.hudTsrDisplay(this, 0); render(); });
+        addBtn(gTsr, "Лимит +10 (сейчас задаётся в сводке)", v -> { tsr.limit = Math.min(255, tsr.limit + 10); render(); });
+        addBtn(gTsr, "Лимит -10", v -> { tsr.limit = Math.max(0, tsr.limit - 10); render(); });
+        addBtn(gTsr, "type +1 (0..3)", v -> { tsr.type = (tsr.type + 1) % 4; render(); });
+        addBtn(gTsr, "unit +1 (0..3)", v -> { tsr.unit = (tsr.unit + 1) % 4; render(); });
+        addBtn(gTsr, "zone +1 (0..3)", v -> { tsr.zone = (tsr.zone + 1) % 4; render(); });
+        addBtn(gTsr, "Ш2 (запись): ЕДИНЫЙ кадр ACU_2_AB, 1 раз", v -> { tsr.sendUnified(this, 1); render(); });
+        addBtn(gTsr, "Ш2: единый кадр каждые 200 мс, 10 с", v -> tsr.sendUnifiedRepeat(this, 10));
+        addBtn(gTsr, "Ш2: стоп повтора", v -> tsr.stopRepeat());
+        addBtn(gTsr, "Ш2: единый кадр с switch=0 (выкл TSR камеры)", v -> { tsr.sendUnified(this, 0); render(); });
+        addBtn(gTsr, "Сравнение: старый способ (5 кадров setCanData)", v -> { tsr.sendLegacyFive(this); render(); });
+        addBtn(gTsr, "Сравнение: только лимит (cmd 510, 8 бит)", v -> { tsr.sendLimitOnly(this); render(); });
 
         // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
@@ -393,6 +417,9 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         sb.append("AUTONAVI:  ").append(sn.lastAutonavi).append("\n\n");
         sb.append("—— последние события ——\n");
         synchronized (sn.tail) { for (String l : sn.tail) sb.append(l).append('\n'); }
+
+        sb.append("\n—— TSR (лимит на HUD) ——\n").append(TsrLab.get().summary()).append('\n');
+        synchronized (TsrLab.get().tail) { for (String l : TsrLab.get().tail) sb.append(l).append('\n'); }
 
         if (!mHudResult.isEmpty()) {
             sb.append("\n—— ТЕСТ HUD ——\n").append(mHudResult);
