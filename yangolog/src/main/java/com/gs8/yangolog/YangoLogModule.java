@@ -53,6 +53,22 @@ public class YangoLogModule implements IXposedHookLoadPackage {
                 });
         } catch (Throwable t) { Log.w(TAG, "hook getSpeed: " + t); }
 
+        // Yango мог бы отсекать GPS-скорость по признаку mock. Показываем ему «не mock» (только внутри Yango).
+        for (final String mname : new String[]{"isMock", "isFromMockProvider"}) {
+            try {
+                XposedHelpers.findAndHookMethod("android.location.Location", lpparam.classLoader, mname,
+                    new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            try {
+                                if (due("mockcall:" + mname, 2000))
+                                    Log.i(TAG, mname + "() вызван, было " + p.getResult() + " -> false");
+                                p.setResult(Boolean.FALSE);
+                            } catch (Throwable t) { Log.w(TAG, mname + ": " + t); }
+                        }
+                    });
+            } catch (Throwable t) { Log.w(TAG, "hook " + mname + ": " + t); }
+        }
+
         // GNSS-состояние (настоящее, от чипа бокса): что видит Yango в GnssStatus / GnssMeasurementsEvent.
         try {
             XposedHelpers.findAndHookMethod("android.location.GnssStatus", lpparam.classLoader, "getSatelliteCount",
