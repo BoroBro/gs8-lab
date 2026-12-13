@@ -26,6 +26,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/gs8lab-${TAG}.apk"
+          cp yangolog/build/outputs/apk/release/yangolog-release.apk "dist/yangolog-${TAG}.apk"
       - name: Create versioned release
         uses: softprops/action-gh-release@v2
         with:

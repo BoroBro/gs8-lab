@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "GS8Lab"
-include ':app'
+include ':app', ':yangolog', ':xposed-stub'

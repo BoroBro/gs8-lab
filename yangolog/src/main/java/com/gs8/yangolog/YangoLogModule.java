@@ -1,0 +1,89 @@
+package com.gs8.yangolog;
+
+import android.location.Location;
+import android.util.Log;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+/**
+ * ТОЛЬКО ЛОГ (значения не меняются). Пишет в logcat тег YangoLog, что читает Yango:
+ *  - Location.getSpeed(): провайдер, скорость, mock-флаг (не чаще раза в секунду на провайдер);
+ *  - регистрации LocationManager (провайдеры, GnssStatus, GnssMeasurements, NMEA).
+ */
+public class YangoLogModule implements IXposedHookLoadPackage {
+    private static final String TAG = "YangoLog";
+    private static final String PKG = "com.yango.maps.android";
+    private static final Map<String, Long> LAST = new HashMap<>();
+
+    private static boolean due(String key, long gapMs) {
+        long now = System.currentTimeMillis();
+        synchronized (LAST) {
+            Long t = LAST.get(key);
+            if (t != null && now - t < gapMs) return false;
+            LAST.put(key, now);
+            return true;
+        }
+    }
+
+    @Override
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
+        if (!PKG.equals(lpparam.packageName)) return;
+        Log.i(TAG, "hook в процессе " + lpparam.processName);
+
+        try {
+            XposedHelpers.findAndHookMethod("android.location.Location", lpparam.classLoader, "getSpeed",
+                new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            Location l = (Location) p.thisObject;
+                            String prov = l.getProvider();
+                            if (!due("spd:" + prov, 1000)) return;
+                            Log.i(TAG, "getSpeed prov=" + prov + " speed=" + p.getResult()
+                                    + " hasSpeed=" + l.hasSpeed() + " mock=" + l.isMock()
+                                    + " acc=" + l.getAccuracy() + " age_ms="
+                                    + ((android.os.SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000L));
+                        } catch (Throwable t) { Log.w(TAG, "getSpeed: " + t); }
+                    }
+                });
+        } catch (Throwable t) { Log.w(TAG, "hook getSpeed: " + t); }
+
+        String[] regs = {"requestLocationUpdates", "requestSingleUpdate", "getLastKnownLocation",
+                "registerGnssStatusCallback", "registerGnssMeasurementsCallback", "addNmeaListener"};
+        for (final String name : regs) {
+            hookAllByName(lpparam, name);
+        }
+    }
+
+    /** Хук всех перегрузок метода LocationManager по имени, через рефлексию (в заглушке нет hookAllMethods). */
+    private void hookAllByName(XC_LoadPackage.LoadPackageParam lpparam, final String name) {
+        try {
+            Class<?> c = Class.forName("android.location.LocationManager");
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name)) continue;
+                Class<?>[] pt = m.getParameterTypes();
+                Object[] a = new Object[pt.length + 1];
+                System.arraycopy(pt, 0, a, 0, pt.length);
+                a[pt.length] = new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam p) {
+                        try {
+                            StringBuilder sb = new StringBuilder("LM." + name + "(");
+                            if (p.args != null) for (Object o : p.args) {
+                                if (o instanceof String) sb.append(o).append(' ');
+                                else if (o != null && o.getClass().getName().contains("LocationRequest"))
+                                    sb.append(o).append(' ');
+                            }
+                            Log.i(TAG, sb.append(')').toString());
+                        } catch (Throwable t) { Log.w(TAG, name + ": " + t); }
+                    }
+                };
+                XposedHelpers.findAndHookMethod(c, name, a);
+            }
+        } catch (Throwable t) { Log.w(TAG, "hook " + name + ": " + t); }
+    }
+}
