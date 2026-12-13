@@ -130,7 +130,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         addBtn(gTsr, "Ш0: стоп лога", v -> tsr.stopListening());
         CheckBox cbAll = new CheckBox(this);
         cbAll.setText("Ш0: писать изменения ВСЕХ head (сниффинг, больше нагрузка)");
-        cbAll.setOnCheckedChangeListener((b, on) -> tsr.logAll = on);
+        cbAll.setOnCheckedChangeListener((btn, on) -> tsr.logAll = on);
         gTsr.addView(cbAll);
         addBtn(gTsr, "Ш1 (запись): показ TSR на HUD ВКЛ (cmd 1519=1)", v -> { tsr.hudTsrDisplay(this, 1); render(); });
         addBtn(gTsr, "Ш1: показ TSR на HUD ВЫКЛ (cmd 1519=0)", v -> { tsr.hudTsrDisplay(this, 0); render(); });
