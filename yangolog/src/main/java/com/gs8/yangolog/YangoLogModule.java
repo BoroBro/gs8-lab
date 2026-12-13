@@ -109,6 +109,11 @@ public class YangoLogModule implements IXposedHookLoadPackage {
                                 else if (o != null && o.getClass().getName().contains("LocationRequest"))
                                     sb.append(o).append(' ');
                             }
+                            if (name.equals("registerGnssMeasurementsCallback")) {
+                                Log.i(TAG, "БЛОКИРУЕМ подписку на GnssMeasurements у Yango");
+                                p.setResult(Boolean.FALSE);   // оригинал не вызывается, регистрации нет
+                                return;
+                            }
                             Log.i(TAG, sb.append(')').toString());
                         } catch (Throwable t) { Log.w(TAG, name + ": " + t); }
                     }
