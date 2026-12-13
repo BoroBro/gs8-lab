@@ -53,6 +53,37 @@ public class YangoLogModule implements IXposedHookLoadPackage {
                 });
         } catch (Throwable t) { Log.w(TAG, "hook getSpeed: " + t); }
 
+        // GNSS-состояние (настоящее, от чипа бокса): что видит Yango в GnssStatus / GnssMeasurementsEvent.
+        try {
+            XposedHelpers.findAndHookMethod("android.location.GnssStatus", lpparam.classLoader, "getSatelliteCount",
+                new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            if (!due("gnss-count", 2000)) return;
+                            android.location.GnssStatus st = (android.location.GnssStatus) p.thisObject;
+                            int n = st.getSatelliteCount(), used = 0, strong = 0;
+                            for (int i = 0; i < n; i++) {
+                                if (st.usedInFix(i)) used++;
+                                if (st.getCn0DbHz(i) > 25f) strong++;
+                            }
+                            Log.i(TAG, "GnssStatus sats=" + n + " usedInFix=" + used + " cn0>25=" + strong);
+                        } catch (Throwable t) { Log.w(TAG, "GnssStatus: " + t); }
+                    }
+                });
+        } catch (Throwable t) { Log.w(TAG, "hook GnssStatus: " + t); }
+        try {
+            XposedHelpers.findAndHookMethod("android.location.GnssMeasurementsEvent", lpparam.classLoader, "getMeasurements",
+                new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam p) {
+                        try {
+                            if (!due("gnss-meas", 2000)) return;
+                            Object r = p.getResult();
+                            Log.i(TAG, "GnssMeasurements count=" + (r instanceof java.util.Collection ? ((java.util.Collection<?>) r).size() : -1));
+                        } catch (Throwable t) { Log.w(TAG, "GnssMeas: " + t); }
+                    }
+                });
+        } catch (Throwable t) { Log.w(TAG, "hook GnssMeasurementsEvent: " + t); }
+
         String[] regs = {"requestLocationUpdates", "requestSingleUpdate", "getLastKnownLocation",
                 "registerGnssStatusCallback", "registerGnssMeasurementsCallback", "addNmeaListener"};
         for (final String name : regs) {
