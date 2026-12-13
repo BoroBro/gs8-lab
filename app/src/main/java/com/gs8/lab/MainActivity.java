@@ -49,6 +49,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
     private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); NaviSniffer.get().pollRunning(); mUi.postDelayed(this, 3000); } };
     private boolean mMockOn = false;
     private String mHudResult = "";
+    private String mAudioResult = "";
     private double mMockLat = 55.7900, mMockLon = 37.7700;  // старт: Измайлово (можно от реального фикса)
     private float mMockBearing = 0f;    // 0 = на север
     private float mMockSpeed = 8.3f;    // м/с (~30 км/ч)
@@ -145,6 +146,18 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         addBtn(gTsr, "Ш2: единый кадр с switch=0 (выкл TSR камеры)", v -> { tsr.sendUnified(this, 0); render(); });
         addBtn(gTsr, "Сравнение: старый способ (5 кадров setCanData)", v -> { tsr.sendLegacyFive(this); render(); });
         addBtn(gTsr, "Сравнение: только лимит (cmd 510, 8 бит)", v -> { tsr.sendLimitOnly(this); render(); });
+        // --- Группа: звук / каналы озвучки (read-only, кроме тестовой фразы) ---
+        LinearLayout gAud = addSection(groups, "ЗВУК: каналы голоса навигации (проба)", true);
+        addBtn(gAud, "Снимок сейчас (потоки, getprop, dumpsys audio)", v -> {
+            mAudioResult = AudioProbe.snapshot(this); render();
+        });
+        addBtn(gAud, "Снимок через 10 с (запусти голос штатной карты)", v -> {
+            toast("через 10 с сниму состояние");
+            mUi.postDelayed(() -> { mAudioResult = "[снято через 10 с]\n" + AudioProbe.snapshot(this); render(); }, 10000);
+        });
+        addBtn(gAud, "Сказать: канал МЕДИА (как у карты)", v -> AudioProbe.speak(this, "media", null));
+        addBtn(gAud, "Сказать: канал НАВИГАЦИЯ", v -> AudioProbe.speak(this, "nav", null));
+        addBtn(gAud, "Сказать: канал СПЕЦ. (поток 10)", v -> AudioProbe.speak(this, "acc", null));
 
         // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
@@ -421,6 +434,9 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         sb.append("\n—— TSR (лимит на HUD) ——\n").append(TsrLab.get().summary()).append('\n');
         synchronized (TsrLab.get().tail) { for (String l : TsrLab.get().tail) sb.append(l).append('\n'); }
 
+        if (!mAudioResult.isEmpty()) {
+            sb.append("\n—— ЗВУК ——\n").append(mAudioResult);
+        }
         if (!mHudResult.isEmpty()) {
             sb.append("\n—— ТЕСТ HUD ——\n").append(mHudResult);
         }
