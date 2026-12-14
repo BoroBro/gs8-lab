@@ -179,6 +179,8 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         addBtn(gAud, "Сказать: канал МЕДИА (как у карты)", v -> AudioProbe.speak(this, "media", null));
         addBtn(gAud, "Сказать: канал НАВИГАЦИЯ", v -> AudioProbe.speak(this, "nav", null));
         addBtn(gAud, "Сказать: канал СПЕЦ. (поток 10)", v -> AudioProbe.speak(this, "acc", null));
+        addBtn(gAud, "Сказать: GIS по usage 17 (канал навигации ГУ)", v -> AudioProbe.speak(this, "gis", r -> mUi.post(() -> { mAudioResult = r; render(); })));
+        addBtn(gAud, "Сказать: GIS по потоку 11 (KEY_PARAM_STREAM)", v -> AudioProbe.speak(this, "gis11", r -> mUi.post(() -> { mAudioResult = r; render(); })));
 
         // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
