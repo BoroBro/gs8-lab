@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.9)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.10)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -75,8 +75,9 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         LinearLayout groups = new LinearLayout(this);
         groups.setOrientation(LinearLayout.VERTICAL);
         topScroll.addView(groups);
+        // Группы получают 3/4 высоты, лог — 1/4: раскрытая группа не должна прятаться под логом
         root.addView(topScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 3f));
 
         // --- Группа: GNSS ---
         LinearLayout gGnss = addSection(groups, "GNSS / фикс / mock", true);
@@ -169,7 +170,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         ScrollView logScroll = new ScrollView(this);
         logScroll.addView(mStatus);
         root.addView(logScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 2f));
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
         render();
@@ -187,6 +188,11 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
             boolean vis = body.getVisibility() == View.VISIBLE;
             body.setVisibility(vis ? View.GONE : View.VISIBLE);
             header.setText((vis ? "\u25B6 " : "\u25BC ") + title);
+            if (!vis) header.post(() -> {
+                // прокрутить так, чтобы заголовок раскрытой группы был вверху видимой области
+                View sc = (View) parent.getParent();
+                if (sc instanceof ScrollView) ((ScrollView) sc).smoothScrollTo(0, header.getTop());
+            });
         });
         parent.addView(header);
         parent.addView(body);
