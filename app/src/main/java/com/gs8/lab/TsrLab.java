@@ -72,8 +72,8 @@ public class TsrLab {
     // ограничения полей
     public int limit = 60, type = 0, unit = 0, zone = 0;
 
-    private final Map<Integer, byte[]> last = new HashMap<>();
-    private final Map<Integer, Integer> counts = new TreeMap<>();
+    private final Map<Integer, byte[]> last = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Integer, Integer> counts = new java.util.concurrent.ConcurrentSkipListMap<>();
     public final ArrayDeque<String> tail = new ArrayDeque<>();
     private FileWriter fw;
     private long fileBytes = 0;
@@ -149,7 +149,7 @@ public class TsrLab {
         rxFrames++;
         if (b == null || b.length < 4) return;
         int head = ((b[0] & 255) << 8) | (b[1] & 255);
-        counts.merge(head, 1, Integer::sum);
+        counts.merge(head, 1, (a, b2) -> a + b2);
         boolean interesting = head == HEAD_IFC1 || head == HEAD_HUD || head == HEAD_SPEED;
         if (!interesting && !logAll) return;
         if (!interesting && !adaptiveChanged(head, b)) return;   // сниффинг: только «редкие» изменения
@@ -180,9 +180,9 @@ public class TsrLab {
 
     // Адаптивный фильтр сниффинга: байты, которые меняются почти в каждом кадре (счётчики, контрольная
     // сумма, датчики), считаем «шумом»; пишем кадр, только когда изменился НЕшумовой байт.
-    private final Map<Integer, int[]> chg = new HashMap<>();     // [0]=кадров, [1..]=смен по байтам
-    private final Map<Integer, byte[]> lastSeen = new HashMap<>();
-    private final Map<Integer, byte[]> lastLogged = new HashMap<>();
+    private final Map<Integer, int[]> chg = new java.util.concurrent.ConcurrentHashMap<>();     // [0]=кадров, [1..]=смен по байтам
+    private final Map<Integer, byte[]> lastSeen = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Integer, byte[]> lastLogged = new java.util.concurrent.ConcurrentHashMap<>();
 
     private boolean adaptiveChanged(int head, byte[] b) {
         int n = b.length;
