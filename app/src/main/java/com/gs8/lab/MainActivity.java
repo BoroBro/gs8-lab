@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.12)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.13)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -81,6 +81,12 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         topScroll.addView(groups);
         cols.addView(topScroll, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 4f));
+
+        // Метки сверху, всегда на виду: нажать, когда на HUD/приборке виден знак
+        addBtn(groups, "МЕТКА: вижу ЗНАК лимита на HUD/приборке", v -> { TsrLab.get().mark("знак виден"); render(); });
+        addBtn(groups, "МЕТКА: знак пропал", v -> { TsrLab.get().mark("знак пропал"); render(); });
+        addBtn(groups, "Поездка: старт лога CAN (все head, шумовые байты отфильтрованы)", v -> {
+            TsrLab.get().logAll = true; TsrLab.get().startListening(this); render(); });
 
         // --- Группа: GNSS ---
         LinearLayout gGnss = addSection(groups, "GNSS / фикс / mock", true);

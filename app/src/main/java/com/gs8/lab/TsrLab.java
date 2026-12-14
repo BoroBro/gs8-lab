@@ -152,8 +152,9 @@ public class TsrLab {
         counts.merge(head, 1, Integer::sum);
         boolean interesting = head == HEAD_IFC1 || head == HEAD_HUD || head == HEAD_SPEED;
         if (!interesting && !logAll) return;
+        if (!interesting && !adaptiveChanged(head, b)) return;   // сниффинг: только «редкие» изменения
         byte[] prev = last.get(head);
-        if (prev != null && java.util.Arrays.equals(prev, b)) return;
+        if (interesting && prev != null && java.util.Arrays.equals(prev, b)) return;
         last.put(head, b.clone());
         if (head == HEAD_SPEED) {
             if (bits(b, 37, 1) == 1) speedKmh = bits(b, 40, 13) * 0.05625f;
@@ -176,6 +177,33 @@ public class TsrLab {
             log("head " + head + " raw=" + hex);
         }
     }
+
+    // Адаптивный фильтр сниффинга: байты, которые меняются почти в каждом кадре (счётчики, контрольная
+    // сумма, датчики), считаем «шумом»; пишем кадр, только когда изменился НЕшумовой байт.
+    private final Map<Integer, int[]> chg = new HashMap<>();     // [0]=кадров, [1..]=смен по байтам
+    private final Map<Integer, byte[]> lastSeen = new HashMap<>();
+    private final Map<Integer, byte[]> lastLogged = new HashMap<>();
+
+    private boolean adaptiveChanged(int head, byte[] b) {
+        int n = b.length;
+        int[] c = chg.get(head);
+        if (c == null || c.length != n + 1) { c = new int[n + 1]; chg.put(head, c); }
+        byte[] ls = lastSeen.get(head);
+        c[0]++;
+        if (ls != null && ls.length == n) for (int i = 0; i < n; i++) if (ls[i] != b[i]) c[i + 1]++;
+        lastSeen.put(head, b.clone());
+        byte[] ll = lastLogged.get(head);
+        if (ll == null || ll.length != n) { lastLogged.put(head, b.clone()); return true; }   // первый кадр head
+        for (int i = 3; i < n; i++) {
+            boolean noisy = c[0] >= 40 && c[i + 1] > 0.25 * c[0];
+            if (!noisy && ll[i] != b[i]) { lastLogged.put(head, b.clone()); return true; }
+        }
+        return false;
+    }
+
+    private int markNo = 0;
+    /** Метка «вижу знак на HUD/приборке» — для сопоставления с кадрами в логе. */
+    public void mark(String text) { log("МЕТКА#" + (++markNo) + " " + text); }
 
     // ------------------------------------------------------------------ Ш1: показ TSR на HUD
     /** cmd 1519 = module 15 * 100 + index 19: HUDADASTSRDisReq (AcuIBImpl: бит 48, длина 2). */
