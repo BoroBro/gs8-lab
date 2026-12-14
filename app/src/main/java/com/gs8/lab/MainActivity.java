@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.13)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.14)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -136,16 +136,20 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         // --- Группа: перебор Navi_IconWS (знак/предупреждение на HUD, кадр 0x33E) ---
         final WsProbe ws = WsProbe.get();
         ws.setOnUpdate(() -> render());
-        LinearLayout gWs = addSection(groups, "WS-перебор: знак на HUD/приборке (0x33E, дисплей)", true);
-        addBtn(gWs, "Старт авто: WS 1..60, 3 с на значение", v -> ws.start(this, true, 1, 60, 3));
-        addBtn(gWs, "Старт авто: WS 61..120, 3 с", v -> ws.start(this, true, 61, 120, 3));
-        addBtn(gWs, "Старт авто: WS 121..255, 3 с", v -> ws.start(this, true, 121, 255, 3));
-        addBtn(gWs, "Старт ручной (WS=1)", v -> { ws.start(this, false, 1, 255, 3); });
-        addBtn(gWs, "Удержать текущее", v -> { ws.hold(); render(); });
-        addBtn(gWs, "WS +1", v -> { ws.step(1); render(); });
-        addBtn(gWs, "WS -1", v -> { ws.step(-1); render(); });
-        addBtn(gWs, "WS +10", v -> { ws.step(10); render(); });
-        addBtn(gWs, "СТОП (WS=0, сброс навигации)", v -> ws.stop());
+        LinearLayout gDanger = addSection(groups, "\u26A0 ОПАСНО: записи в камеру ADAS / WS (v0.13: так сбили TSR!)", true);
+        final CheckBox cbArm = new CheckBox(this);
+        cbArm.setText("Я понимаю: запись может ОТКЛЮЧИТЬ функции ADAS (TSR, дальний свет, LDW...). Включать на одно нажатие.");
+        gDanger.addView(cbArm);
+        mArm = cbArm;
+        addDanger(gDanger, "Старт авто: WS 1..60, 3 с на значение", v -> ws.start(this, true, 1, 60, 3));
+        addDanger(gDanger, "Старт авто: WS 61..120, 3 с", v -> ws.start(this, true, 61, 120, 3));
+        addDanger(gDanger, "Старт авто: WS 121..255, 3 с", v -> ws.start(this, true, 121, 255, 3));
+        addDanger(gDanger, "Старт ручной (WS=1)", v -> { ws.start(this, false, 1, 255, 3); });
+        addDanger(gDanger, "Удержать текущее", v -> { ws.hold(); render(); });
+        addDanger(gDanger, "WS +1", v -> { ws.step(1); render(); });
+        addDanger(gDanger, "WS -1", v -> { ws.step(-1); render(); });
+        addDanger(gDanger, "WS +10", v -> { ws.step(10); render(); });
+        addBtn(gDanger, "СТОП (WS=0, сброс навигации)", v -> ws.stop());
 
         // --- Группа: TSR / лимит скорости на HUD ---
         final TsrLab tsr = TsrLab.get();
@@ -159,20 +163,20 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         gTsr.addView(cbAll);
         addBtn(gTsr, "Ш1 (запись): показ TSR на HUD ВКЛ (cmd 1519=1)", v -> { tsr.hudTsrDisplay(this, 1); render(); });
         addBtn(gTsr, "Ш1: показ TSR на HUD ВЫКЛ (cmd 1519=0)", v -> { tsr.hudTsrDisplay(this, 0); render(); });
-        addBtn(gTsr, "Лимит +10 (сейчас задаётся в сводке)", v -> { tsr.limit = Math.min(255, tsr.limit + 10); render(); });
-        addBtn(gTsr, "Лимит -10", v -> { tsr.limit = Math.max(0, tsr.limit - 10); render(); });
-        addBtn(gTsr, "type +1 (0..3)", v -> { tsr.type = (tsr.type + 1) % 4; render(); });
-        addBtn(gTsr, "unit +1 (0..3)", v -> { tsr.unit = (tsr.unit + 1) % 4; render(); });
-        addBtn(gTsr, "zone +1 (0..3)", v -> { tsr.zone = (tsr.zone + 1) % 4; render(); });
-        addBtn(gTsr, "Ш2 (запись): ЕДИНЫЙ кадр ACU_2_AB, 1 раз", v -> { tsr.sendUnified(this, 1); render(); });
-        addBtn(gTsr, "Ш2: единый кадр каждые 200 мс, 10 с", v -> tsr.sendUnifiedRepeat(this, 10));
-        addBtn(gTsr, "Ш2: стоп повтора", v -> tsr.stopRepeat());
-        addBtn(gTsr, "Ш2: единый кадр с switch=0 (выкл TSR камеры)", v -> { tsr.sendUnified(this, 0); render(); });
-        addBtn(gTsr, "Диагн.: НУЛЕВОЙ кадр ACU_2_AB (все поля 0)", v -> { tsr.sendCustom(this, "нулевой", 0, 0, 0, 0, 0); render(); });
-        addBtn(gTsr, "Диагн.: только switch=1 (limit=0)", v -> { tsr.sendCustom(this, "только switch", 1, 0, 0, 0, 0); render(); });
-        addBtn(gTsr, "Диагн.: только limit (switch=0, остальное 0)", v -> { tsr.sendCustom(this, "только limit", 0, 0, 0, 0, tsr.limit); render(); });
-        addBtn(gTsr, "Сравнение: старый способ (5 кадров setCanData)", v -> { tsr.sendLegacyFive(this); render(); });
-        addBtn(gTsr, "Сравнение: только лимит (cmd 510, 8 бит)", v -> { tsr.sendLimitOnly(this); render(); });
+        addDanger(gDanger, "Лимит +10 (сейчас задаётся в сводке)", v -> { tsr.limit = Math.min(255, tsr.limit + 10); render(); });
+        addDanger(gDanger, "Лимит -10", v -> { tsr.limit = Math.max(0, tsr.limit - 10); render(); });
+        addDanger(gDanger, "type +1 (0..3)", v -> { tsr.type = (tsr.type + 1) % 4; render(); });
+        addDanger(gDanger, "unit +1 (0..3)", v -> { tsr.unit = (tsr.unit + 1) % 4; render(); });
+        addDanger(gDanger, "zone +1 (0..3)", v -> { tsr.zone = (tsr.zone + 1) % 4; render(); });
+        addDanger(gDanger, "Ш2 (запись): ЕДИНЫЙ кадр ACU_2_AB, 1 раз", v -> { tsr.sendUnified(this, 1); render(); });
+        addDanger(gDanger, "Ш2: единый кадр каждые 200 мс, 10 с", v -> tsr.sendUnifiedRepeat(this, 10));
+        addBtn(gDanger, "Ш2: стоп повтора", v -> tsr.stopRepeat());
+        addDanger(gDanger, "Ш2: единый кадр с switch=0 (выкл TSR камеры)", v -> { tsr.sendUnified(this, 0); render(); });
+        addDanger(gDanger, "Диагн.: НУЛЕВОЙ кадр ACU_2_AB (все поля 0)", v -> { tsr.sendCustom(this, "нулевой", 0, 0, 0, 0, 0); render(); });
+        addDanger(gDanger, "Диагн.: только switch=1 (limit=0)", v -> { tsr.sendCustom(this, "только switch", 1, 0, 0, 0, 0); render(); });
+        addDanger(gDanger, "Диагн.: только limit (switch=0, остальное 0)", v -> { tsr.sendCustom(this, "только limit", 0, 0, 0, 0, tsr.limit); render(); });
+        addDanger(gDanger, "Сравнение: старый способ (5 кадров setCanData)", v -> { tsr.sendLegacyFive(this); render(); });
+        addDanger(gDanger, "Сравнение: только лимит (cmd 510, 8 бит)", v -> { tsr.sendLimitOnly(this); render(); });
         // --- Группа: звук / каналы озвучки (read-only, кроме тестовой фразы) ---
         LinearLayout gAud = addSection(groups, "ЗВУК: каналы голоса навигации (проба)", true);
         addBtn(gAud, "Снимок сейчас (потоки, getprop, dumpsys audio)", v -> {
@@ -227,6 +231,17 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         parent.addView(header);
         parent.addView(body);
         return body;
+    }
+
+    private CheckBox mArm;
+
+    /** Кнопка опасной записи: работает только при поставленной галке, галка снимается после нажатия. */
+    private void addDanger(LinearLayout p, String t, View.OnClickListener l) {
+        addBtn(p, t, v -> {
+            if (mArm == null || !mArm.isChecked()) { toast("Сначала поставьте галку «Я понимаю…» в этом разделе"); return; }
+            mArm.setChecked(false);
+            l.onClick(v);
+        });
     }
 
     private void addBtn(LinearLayout p, String t, View.OnClickListener l) {
