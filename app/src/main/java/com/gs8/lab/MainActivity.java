@@ -66,18 +66,21 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.10)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.11)");
         title.setTextSize(18);
         root.addView(title);
 
-        // Контейнер секций в прокрутке (сверху), чтобы лог снизу был виден
+        // Две колонки: слева кнопки (прокрутка), справа лог — всё видно сразу
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(cols, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         ScrollView topScroll = new ScrollView(this);
         LinearLayout groups = new LinearLayout(this);
         groups.setOrientation(LinearLayout.VERTICAL);
         topScroll.addView(groups);
-        // Группы получают 3/4 высоты, лог — 1/4: раскрытая группа не должна прятаться под логом
-        root.addView(topScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 3f));
+        cols.addView(topScroll, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 4f));
 
         // --- Группа: GNSS ---
         LinearLayout gGnss = addSection(groups, "GNSS / фикс / mock", true);
@@ -145,6 +148,9 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         addBtn(gTsr, "Ш2: единый кадр каждые 200 мс, 10 с", v -> tsr.sendUnifiedRepeat(this, 10));
         addBtn(gTsr, "Ш2: стоп повтора", v -> tsr.stopRepeat());
         addBtn(gTsr, "Ш2: единый кадр с switch=0 (выкл TSR камеры)", v -> { tsr.sendUnified(this, 0); render(); });
+        addBtn(gTsr, "Диагн.: НУЛЕВОЙ кадр ACU_2_AB (все поля 0)", v -> { tsr.sendCustom(this, "нулевой", 0, 0, 0, 0, 0); render(); });
+        addBtn(gTsr, "Диагн.: только switch=1 (limit=0)", v -> { tsr.sendCustom(this, "только switch", 1, 0, 0, 0, 0); render(); });
+        addBtn(gTsr, "Диагн.: только limit (switch=0, остальное 0)", v -> { tsr.sendCustom(this, "только limit", 0, 0, 0, 0, tsr.limit); render(); });
         addBtn(gTsr, "Сравнение: старый способ (5 кадров setCanData)", v -> { tsr.sendLegacyFive(this); render(); });
         addBtn(gTsr, "Сравнение: только лимит (cmd 510, 8 бит)", v -> { tsr.sendLimitOnly(this); render(); });
         // --- Группа: звук / каналы озвучки (read-only, кроме тестовой фразы) ---
@@ -162,15 +168,17 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
 
         // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
-        mStatus.setTextSize(13);
+        mStatus.setTextSize(12);
         mStatus.setTypeface(android.graphics.Typeface.MONOSPACE);
         mStatus.setTextColor(Color.parseColor("#00C853"));
         mStatus.setBackgroundColor(Color.BLACK);
         mStatus.setPadding(12, 12, 12, 12);
         ScrollView logScroll = new ScrollView(this);
         logScroll.addView(mStatus);
-        root.addView(logScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 5f);
+        lp.leftMargin = 12;
+        cols.addView(logScroll, lp);
 
         setContentView(root);
         render();
@@ -392,6 +400,13 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         StringBuilder sb = new StringBuilder();
         boolean gpsOn = false;
         try { gpsOn = mLm.isProviderEnabled(LocationManager.GPS_PROVIDER); } catch (Exception ignore) {}
+        sb.append("—— TSR (лимит на HUD) ——\n").append(TsrLab.get().summary()).append('\n');
+        synchronized (TsrLab.get().tail) { for (String l : TsrLab.get().tail) sb.append(l).append('\n'); }
+
+        if (!mAudioResult.isEmpty()) {
+            sb.append("\n—— ЗВУК ——\n").append(mAudioResult);
+        }
+        sb.append("\n");
         sb.append("Разрешение FINE_LOCATION: ").append(hasPerm() ? "есть ✓" : "НЕТ ✗").append('\n');
         sb.append("GPS провайдер: ").append(gpsOn ? "включён ✓" : "ВЫКЛЮЧЕН ✗").append('\n');
         sb.append("Статус: ").append(mRunning ? "слушаем GNSS…" : "остановлено").append('\n');
@@ -437,12 +452,6 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         sb.append("—— последние события ——\n");
         synchronized (sn.tail) { for (String l : sn.tail) sb.append(l).append('\n'); }
 
-        sb.append("\n—— TSR (лимит на HUD) ——\n").append(TsrLab.get().summary()).append('\n');
-        synchronized (TsrLab.get().tail) { for (String l : TsrLab.get().tail) sb.append(l).append('\n'); }
-
-        if (!mAudioResult.isEmpty()) {
-            sb.append("\n—— ЗВУК ——\n").append(mAudioResult);
-        }
         if (!mHudResult.isEmpty()) {
             sb.append("\n—— ТЕСТ HUD ——\n").append(mHudResult);
         }

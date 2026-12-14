@@ -162,9 +162,9 @@ public class TsrLab {
         String hex = hex(b);
         if (head == HEAD_IFC1) {
             ifc1 = String.format(Locale.US,
-                    "TSR лимит=%d ед=%d тип=%d сост=%d вкл=%d предупр=%d  SLCAhead=%d ISD=%d аудио=%d",
+                    "TSR лимит=%d ед=%d тип=%d сост=%d вкл=%d предупр=%d  SLCAhead=%d ISD=%d аудио=%d круиз=%d lks=%d",
                     bits(b, 35, 5), bits(b, 40, 2), bits(b, 12, 2), bits(b, 42, 3),
-                    bits(b, 49, 1), bits(b, 51, 1), bits(b, 0, 4), bits(b, 8, 4), bits(b, 20, 1));
+                    bits(b, 49, 1), bits(b, 51, 1), bits(b, 0, 4), bits(b, 8, 4), bits(b, 20, 1), bits(b, 14, 2), bits(b, 24, 3));
             log("931 " + ifc1 + "  raw=" + hex);
         } else if (head == HEAD_HUD) {
             hud = String.format(Locale.US,
@@ -217,6 +217,18 @@ public class TsrLab {
         } catch (Throwable t) { r = "ОШИБКА " + (t.getCause() != null ? t.getCause() : t); }
         log("Ш2: единый кадр " + hex(f) + " (sw=" + sw + " zone=" + zone + " type=" + type + " unit=" + unit
                 + " limit=" + limit + ") -> " + r);
+        return r;
+    }
+
+    /** Диагностический кадр с произвольными полями; label попадает в лог и нумерует тест. */
+    private int testNo = 0;
+    public String sendCustom(Context ctx, String label, int sw, int zone, int type, int unit, int limit) {
+        if (!init(ctx)) return initStatus;
+        byte[] f = buildFrame(sw, zone, type, unit, limit);
+        String r;
+        try { r = String.valueOf(mSendRaw.invoke(proxy, (Object) f)); }
+        catch (Throwable th) { r = "ОШИБКА " + (th.getCause() != null ? th.getCause() : th); }
+        log("ТЕСТ#" + (++testNo) + " [" + label + "] кадр " + hex(f) + " -> " + r);
         return r;
     }
 
@@ -290,7 +302,7 @@ public class TsrLab {
     private synchronized void log(String s) {
         String line = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date()) + " " + s;
         Log.i(TAG, s);
-        synchronized (tail) { tail.addLast(line); while (tail.size() > 25) tail.removeFirst(); }
+        synchronized (tail) { tail.addLast(line); while (tail.size() > 60) tail.removeFirst(); }
         try {
             if (app != null && fileBytes < 4_000_000) {
                 if (fw == null) fw = new FileWriter(new File(logDir(), "tsr_log.txt"), true);
