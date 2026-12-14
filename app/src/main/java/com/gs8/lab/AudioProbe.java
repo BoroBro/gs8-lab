@@ -39,29 +39,69 @@ public class AudioProbe {
         return sb.toString();
     }
 
-    /** Тестовая фраза в выбранный канал: media / nav / acc. Потом смотрим, какой ползунок реагирует. */
-    public static void speak(final Context c, final String channel, final Runnable onDone) {
+    /** Тестовая фраза в выбранный канал: media / nav / acc / gis (usage 17) / gis11 (stream 11). */
+    public static void speak(final Context c, final String channel, final java.util.function.Consumer<String> onResult) {
         final Context app = c.getApplicationContext();
-        if (sTts == null) {
-            sTts = new TextToSpeech(app, st -> {
-                sReady = st == TextToSpeech.SUCCESS;
-                if (sReady) sTts.setLanguage(new Locale("ru", "RU"));
-                if (sReady) say(channel);
-                if (onDone != null) onDone.run();
+        final boolean legacy = "gis11".equals(channel);   // этому варианту нужен движок без setAudioAttributes
+        TextToSpeech cur = legacy ? sTts2 : sTts;
+        if (cur == null) {
+            final TextToSpeech[] holder = new TextToSpeech[1];
+            holder[0] = new TextToSpeech(app, st -> {
+                boolean ok = st == TextToSpeech.SUCCESS;
+                if (ok) holder[0].setLanguage(new Locale("ru", "RU"));
+                if (legacy) sReady2 = ok; else sReady = ok;
+                if (ok) { String r = say(holder[0], channel); if (onResult != null) onResult.accept(r); }
+                else if (onResult != null) onResult.accept("TTS не поднялся, код " + st);
             });
-        } else if (sReady) {
-            say(channel);
-            if (onDone != null) onDone.run();
-        }
+            if (legacy) sTts2 = holder[0]; else sTts = holder[0];
+        } else if (legacy ? sReady2 : sReady) {
+            String r = say(cur, channel);
+            if (onResult != null) onResult.accept(r);
+        } else if (onResult != null) onResult.accept("TTS ещё не готов или не поднялся, перезапусти лабу");
     }
 
-    private static void say(String ch) {
-        AudioAttributes.Builder b = new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH);
-        if ("nav".equals(ch)) b.setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE);
-        else if ("acc".equals(ch)) b.setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY);
-        else b.setUsage(AudioAttributes.USAGE_MEDIA);
-        sTts.setAudioAttributes(b.build());
-        sTts.speak("Через двести метров поверните направо. Канал " + ch, TextToSpeech.QUEUE_FLUSH, null, "probe");
+    private static TextToSpeech sTts2;
+    private static volatile boolean sReady2;
+
+    /** usage 17 (USAGE_GIS) из ATCAudioManager; если Builder его не принял, ставим поле через reflection. */
+    static AudioAttributes gisAttrs(StringBuilder info) {
+        AudioAttributes.Builder b = new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(17);
+        AudioAttributes a = b.build();
+        info.append("builder usage=").append(a.getUsage());
+        if (a.getUsage() != 17) {
+            try {
+                java.lang.reflect.Field f = AudioAttributes.class.getDeclaredField("mUsage");
+                f.setAccessible(true); f.setInt(a, 17);
+                info.append(" -> reflection usage=").append(a.getUsage());
+            } catch (Throwable t) { info.append(" reflection: ").append(t.getClass().getSimpleName()); }
+        }
+        try {
+            java.lang.reflect.Field f = AudioAttributes.class.getDeclaredField("mContentType");
+            f.setAccessible(true); f.setInt(a, 5);
+            info.append(" content=").append(a.getContentType());
+        } catch (Throwable t) { info.append(" content: ").append(t.getClass().getSimpleName()); }
+        return a;
+    }
+
+    private static String say(TextToSpeech tts, String ch) {
+        StringBuilder info = new StringBuilder("канал " + ch + ": ");
+        android.os.Bundle params = null;
+        if ("gis".equals(ch)) {
+            tts.setAudioAttributes(gisAttrs(info));
+        } else if ("gis11".equals(ch)) {
+            params = new android.os.Bundle();
+            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, 11);   // STREAM_GIS без AudioAttributes
+            info.append("KEY_PARAM_STREAM=11");
+        } else {
+            AudioAttributes.Builder b = new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH);
+            if ("nav".equals(ch)) b.setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE);
+            else if ("acc".equals(ch)) b.setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY);
+            else b.setUsage(AudioAttributes.USAGE_MEDIA);
+            tts.setAudioAttributes(b.build());
+        }
+        int r = tts.speak("Через двести метров поверните направо. Канал " + ch, TextToSpeech.QUEUE_FLUSH, params, "probe");
+        info.append("  speak=").append(r == TextToSpeech.SUCCESS ? "ok" : ("код " + r));
+        return info.toString();
     }
 
     private static String run(String[] cmd, int maxLines) {
