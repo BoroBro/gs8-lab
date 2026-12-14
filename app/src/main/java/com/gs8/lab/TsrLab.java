@@ -22,7 +22,8 @@ import java.util.TreeMap;
 import dalvik.system.DexClassLoader;
 
 /**
- * Лаборатория TSR (лимит скорости на HUD). Исходный анализ: navtbox-docs/docs/tsr-hud-analysis.md.
+ * Лаборатория TSR: ТОЛЬКО ЧТЕНИЕ CAN (с v0.16 записи в шину убраны: v0.9-0.13 выключили TSR камеры).
+ * Исходный анализ: docs/tsr-hud-analysis.md.
  *
  * Идея: штатной «Карты» пути «лимит -> HUD» нет; знак на HUD рисуется по статусу камеры IFC
  * (head 931). Здесь собраны ВСЕ шаги проверки, чтобы поставить и прогнать за одну поездку:
@@ -54,7 +55,7 @@ public class TsrLab {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Object proxy;
-    private Method mSetCanData, mSendRaw, mRegist, mUnregist;
+    private Method mRegist, mUnregist;
     private Class<?> listenerIface;
     private ClassLoader cl;
     private Object listenerObj;
@@ -67,7 +68,6 @@ public class TsrLab {
     public volatile String ifc1 = "нет кадров 931";
     public volatile String hud = "нет кадров 996";
     public volatile String initStatus = "не инициализировано";
-    private volatile boolean repeating = false;
 
     // ограничения полей
     public int limit = 60, type = 0, unit = 0, zone = 0;
@@ -91,8 +91,6 @@ public class TsrLab {
                     TsrLab.class.getClassLoader());
             Class<?> cp = dcl.loadClass(CLS_CANPROXY);
             proxy = cp.getConstructor().newInstance();
-            mSetCanData = cp.getMethod("setCanData", int.class, int.class, int.class, int.class);
-            mSendRaw = cp.getMethod("sendCanDataToMcu", byte[].class);
             listenerIface = dcl.loadClass(CLS_LISTENER);
             mRegist = cp.getMethod("registCanInfoChangedListener", listenerIface);
             mUnregist = cp.getMethod("unregistCanInfoChangeListener", listenerIface);
@@ -205,117 +203,11 @@ public class TsrLab {
     /** Метка «вижу знак на HUD/приборке» — для сопоставления с кадрами в логе. */
     public void mark(String text) { log("МЕТКА#" + (++markNo) + " " + text); }
 
-    // ------------------------------------------------------------------ Ш1: показ TSR на HUD
-    /** cmd 1519 = module 15 * 100 + index 19: HUDADASTSRDisReq (AcuIBImpl: бит 48, длина 2). */
-    public String hudTsrDisplay(Context ctx, int on) {
-        if (!init(ctx)) return initStatus;
-        String r = invokeSet(15, 19, 2, on);
-        log("Ш1: HUDADASTSRDisReq=" + on + " -> " + r);
-        return r;
-    }
-
-    // ------------------------------------------------------------------ Ш2: запись лимита
-    /** Единый кадр ACU_2_AB: [00 82 08] + 8 байт. Раскладка по Acu2ABImp: switch(12,2) type(32,2) unit(34,2) zone(36,3) limit(24,8). */
-    public byte[] buildFrame(int sw, int zone, int type, int unit, int limit) {
-        byte[] f = new byte[3 + 8];
-        f[0] = (byte) ((ACU_2_AB >> 16) & 255);
-        f[1] = (byte) ((ACU_2_AB >> 8) & 255);
-        f[2] = (byte) (ACU_2_AB & 255);
-        put(f, 12, 2, sw);
-        put(f, 24, 8, limit);
-        put(f, 32, 2, type);
-        put(f, 34, 2, unit);
-        put(f, 36, 3, zone);
-        return f;
-    }
-
-    private static void put(byte[] f, int bit, int len, int v) {
-        int idx = 3 + bit / 8, off = bit % 8;
-        f[idx] |= (byte) (((1 << len) - 1) & v) << off;
-    }
-
-    /** Один единый кадр. */
-    public String sendUnified(Context ctx, int sw) {
-        if (!init(ctx)) return initStatus;
-        byte[] f = buildFrame(sw, zone, type, unit, limit);
-        String r;
-        try {
-            Object res = mSendRaw.invoke(proxy, (Object) f);
-            r = String.valueOf(res);
-        } catch (Throwable t) { r = "ОШИБКА " + (t.getCause() != null ? t.getCause() : t); }
-        log("Ш2: единый кадр " + hex(f) + " (sw=" + sw + " zone=" + zone + " type=" + type + " unit=" + unit
-                + " limit=" + limit + ") -> " + r);
-        return r;
-    }
-
-    /** Диагностический кадр с произвольными полями; label попадает в лог и нумерует тест. */
-    private int testNo = 0;
-    public String sendCustom(Context ctx, String label, int sw, int zone, int type, int unit, int limit) {
-        if (!init(ctx)) return initStatus;
-        byte[] f = buildFrame(sw, zone, type, unit, limit);
-        String r;
-        try { r = String.valueOf(mSendRaw.invoke(proxy, (Object) f)); }
-        catch (Throwable th) { r = "ОШИБКА " + (th.getCause() != null ? th.getCause() : th); }
-        log("ТЕСТ#" + (++testNo) + " [" + label + "] кадр " + hex(f) + " -> " + r);
-        return r;
-    }
-
-    /** Единый кадр раз в 200 мс, durSec секунд (как делал бы живой ACU). Стоп: stopRepeat(). */
-    public void sendUnifiedRepeat(Context ctx, int durSec) {
-        if (!init(ctx)) return;
-        if (repeating) { log("повтор уже идёт"); return; }
-        new Thread(() -> {
-            repeating = true;
-            long end = SystemClock.elapsedRealtime() + durSec * 1000L;
-            int n = 0;
-            byte[] f = buildFrame(1, zone, type, unit, limit);
-            log("Ш2: повтор " + durSec + " с, кадр " + hex(f));
-            try {
-                while (repeating && SystemClock.elapsedRealtime() < end) {
-                    mSendRaw.invoke(proxy, (Object) f);
-                    n++;
-                    Thread.sleep(200);
-                }
-            } catch (Throwable t) { log("повтор ОШИБКА " + t); }
-            repeating = false;
-            log("Ш2: повтор окончен, кадров: " + n);
-        }, "tsr-repeat").start();
-    }
-
-    public void stopRepeat() { repeating = false; }
-
-    /** Старый способ NavTBox: 5 раздельных NoCache-кадров через setCanData (для A/B сравнения). */
-    public String sendLegacyFive(Context ctx) {
-        if (!init(ctx)) return initStatus;
-        StringBuilder r = new StringBuilder();
-        r.append(invokeSet(5, 31, 2, 1)).append(' ');
-        r.append(invokeSet(5, 13, 3, zone)).append(' ');
-        r.append(invokeSet(5, 11, 2, type)).append(' ');
-        r.append(invokeSet(5, 12, 2, unit)).append(' ');
-        r.append(invokeSet(5, 10, 8, limit));
-        log("Ш2-старый: 5 кадров setCanData limit=" + limit + " -> " + r);
-        return r.toString();
-    }
-
-    /** Только поле лимита через setCanData (cmd 510), длина 8. */
-    public String sendLimitOnly(Context ctx) {
-        if (!init(ctx)) return initStatus;
-        String r = invokeSet(5, 10, 8, limit);
-        log("Ш2-лимит: setCanData(5,10,8," + limit + ") -> " + r);
-        return r;
-    }
-
-    private String invokeSet(int module, int index, int len, int what) {
-        try { return String.valueOf(mSetCanData.invoke(proxy, module, index, len, what)); }
-        catch (Throwable t) { return "ОШИБКА " + (t.getCause() != null ? t.getCause() : t); }
-    }
-
     // ------------------------------------------------------------------ утилиты
     public String summary() {
-        return "CAN: " + initStatus + "\nслушаю: " + listening + "  кадров: " + rxFrames
+        return "ЧТЕНИЕ CAN (записей нет)\nCAN: " + initStatus + "\nслушаю: " + listening + "  кадров: " + rxFrames
                 + "  скорость: " + (speedKmh < 0 ? "—" : String.format(Locale.US, "%.1f", speedKmh)) + " км/ч\n"
-                + ifc1 + "\n" + hud + "\nполя: limit=" + limit + " type=" + type + " unit=" + unit + " zone=" + zone
-                + "\nhead -> кадров: " + counts + "\nлог: " + logPath();
+                + ifc1 + "\n" + hud + "\nhead -> кадров: " + counts + "\nлог: " + logPath();
     }
 
     public String logPath() {

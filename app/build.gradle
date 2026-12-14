@@ -8,8 +8,8 @@ android {
         applicationId "com.gs8.lab"
         minSdk 28
         targetSdk 28
-        versionCode 15
-        versionName "0.15"
+        versionCode 16
+        versionName "0.16"
     }
 
     signingConfigs {
