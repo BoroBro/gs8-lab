@@ -49,6 +49,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
     private final Runnable mAaPoll = new Runnable() { public void run() { queryAa(); NaviSniffer.get().pollRunning(); mUi.postDelayed(this, 3000); } };
     private boolean mMockOn = false;
     private String mHudResult = "";
+    private String mAudioResult = "";
     private double mMockLat = 55.7900, mMockLon = 37.7700;  // старт: Измайлово (можно от реального фикса)
     private float mMockBearing = 0f;    // 0 = на север
     private float mMockSpeed = 8.3f;    // м/с (~30 км/ч)
@@ -65,17 +66,27 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер навигации (v0.8)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.17)");
         title.setTextSize(18);
         root.addView(title);
 
-        // Контейнер секций в прокрутке (сверху), чтобы лог снизу был виден
+        // Две колонки: слева кнопки (прокрутка), справа лог — всё видно сразу
+        LinearLayout cols = new LinearLayout(this);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(cols, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         ScrollView topScroll = new ScrollView(this);
         LinearLayout groups = new LinearLayout(this);
         groups.setOrientation(LinearLayout.VERTICAL);
         topScroll.addView(groups);
-        root.addView(topScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        cols.addView(topScroll, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 4f));
+
+        // Метки сверху, всегда на виду: нажать, когда на HUD/приборке виден знак
+        addBtn(groups, "МЕТКА: вижу ЗНАК лимита на HUD/приборке", v -> { TsrLab.get().mark("знак виден"); render(); });
+        addBtn(groups, "МЕТКА: знак пропал", v -> { TsrLab.get().mark("знак пропал"); render(); });
+        addBtn(groups, "Поездка: старт лога CAN (все head, шумовые байты отфильтрованы)", v -> {
+            TsrLab.get().logAll = true; TsrLab.get().startListening(this); render(); });
 
         // --- Группа: GNSS ---
         LinearLayout gGnss = addSection(groups, "GNSS / фикс / mock", true);
@@ -122,17 +133,53 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         });
         addBtn(gHud, "Стоп демо", v -> HudInjectTest.stopDemo());
 
+        // --- WS-перебор (0x33E, штатный MapBus) при ВКЛЮЧЁННОМ TSR; параллельно пишется чтение 931/996 ---
+        final WsProbe ws = WsProbe.get();
+        ws.setOnUpdate(() -> render());
+        LinearLayout gWs = addSection(groups, "WS-перебор 0x33E (TSR камеры должен быть ВКЛ)", true);
+        addBtn(gWs, "Старт авто: WS 1..60, 3 с", v -> { TsrLab.get().logAll = true; TsrLab.get().startListening(this); ws.start(this, true, 1, 60, 3); });
+        addBtn(gWs, "Старт авто: WS 61..120, 3 с", v -> { TsrLab.get().logAll = true; TsrLab.get().startListening(this); ws.start(this, true, 61, 120, 3); });
+        addBtn(gWs, "Старт авто: WS 121..255, 3 с", v -> { TsrLab.get().logAll = true; TsrLab.get().startListening(this); ws.start(this, true, 121, 255, 3); });
+        addBtn(gWs, "СТОП (WS=0, сброс навигации)", v -> ws.stop());
+
+        // --- Группа: TSR / лимит скорости на HUD ---
+        final TsrLab tsr = TsrLab.get();
+        tsr.setOnUpdate(() -> render());
+        LinearLayout gTsr = addSection(groups, "TSR: только чтение CAN (931/996)", true);
+        addBtn(gTsr, "Ш0 (чтение): старт лога CAN 931/996", v -> tsr.startListening(this));
+        addBtn(gTsr, "Ш0: стоп лога", v -> tsr.stopListening());
+        CheckBox cbAll = new CheckBox(this);
+        cbAll.setText("Ш0: писать изменения ВСЕХ head (сниффинг, больше нагрузка)");
+        cbAll.setOnCheckedChangeListener((btn, on) -> tsr.logAll = on);
+        gTsr.addView(cbAll);
+        // --- Группа: звук / каналы озвучки (read-only, кроме тестовой фразы) ---
+        LinearLayout gAud = addSection(groups, "ЗВУК: каналы голоса навигации (проба)", true);
+        addBtn(gAud, "Снимок сейчас (потоки, getprop, dumpsys audio)", v -> {
+            mAudioResult = AudioProbe.snapshot(this); render();
+        });
+        addBtn(gAud, "Снимок через 10 с (запусти голос штатной карты)", v -> {
+            toast("через 10 с сниму состояние");
+            mUi.postDelayed(() -> { mAudioResult = "[снято через 10 с]\n" + AudioProbe.snapshot(this); render(); }, 10000);
+        });
+        addBtn(gAud, "Сказать: канал МЕДИА (как у карты)", v -> AudioProbe.speak(this, "media", null));
+        addBtn(gAud, "Сказать: канал НАВИГАЦИЯ", v -> AudioProbe.speak(this, "nav", null));
+        addBtn(gAud, "Сказать: канал СПЕЦ. (поток 10)", v -> AudioProbe.speak(this, "acc", null));
+        addBtn(gAud, "Сказать: GIS по usage 17 (канал навигации ГУ)", v -> AudioProbe.speak(this, "gis", r -> mUi.post(() -> { mAudioResult = r; render(); })));
+        addBtn(gAud, "Сказать: GIS по потоку 11 (KEY_PARAM_STREAM)", v -> AudioProbe.speak(this, "gis11", r -> mUi.post(() -> { mAudioResult = r; render(); })));
+
         // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
-        mStatus.setTextSize(13);
+        mStatus.setTextSize(12);
         mStatus.setTypeface(android.graphics.Typeface.MONOSPACE);
         mStatus.setTextColor(Color.parseColor("#00C853"));
         mStatus.setBackgroundColor(Color.BLACK);
         mStatus.setPadding(12, 12, 12, 12);
         ScrollView logScroll = new ScrollView(this);
         logScroll.addView(mStatus);
-        root.addView(logScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 2f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 5f);
+        lp.leftMargin = 12;
+        cols.addView(logScroll, lp);
 
         setContentView(root);
         render();
@@ -150,6 +197,11 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
             boolean vis = body.getVisibility() == View.VISIBLE;
             body.setVisibility(vis ? View.GONE : View.VISIBLE);
             header.setText((vis ? "\u25B6 " : "\u25BC ") + title);
+            if (!vis) header.post(() -> {
+                // прокрутить так, чтобы заголовок раскрытой группы был вверху видимой области
+                View sc = (View) parent.getParent();
+                if (sc instanceof ScrollView) ((ScrollView) sc).smoothScrollTo(0, header.getTop());
+            });
         });
         parent.addView(header);
         parent.addView(body);
@@ -349,6 +401,16 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         StringBuilder sb = new StringBuilder();
         boolean gpsOn = false;
         try { gpsOn = mLm.isProviderEnabled(LocationManager.GPS_PROVIDER); } catch (Exception ignore) {}
+        sb.append("—— WS-перебор ——\n").append(WsProbe.get().summary()).append('\n');
+        synchronized (WsProbe.get().tail) { for (String l : WsProbe.get().tail) sb.append(l).append('\n'); }
+        sb.append("\n");
+        sb.append("—— TSR (лимит на HUD) ——\n").append(TsrLab.get().summary()).append('\n');
+        synchronized (TsrLab.get().tail) { for (String l : TsrLab.get().tail) sb.append(l).append('\n'); }
+
+        if (!mAudioResult.isEmpty()) {
+            sb.append("\n—— ЗВУК ——\n").append(mAudioResult);
+        }
+        sb.append("\n");
         sb.append("Разрешение FINE_LOCATION: ").append(hasPerm() ? "есть ✓" : "НЕТ ✗").append('\n');
         sb.append("GPS провайдер: ").append(gpsOn ? "включён ✓" : "ВЫКЛЮЧЕН ✗").append('\n');
         sb.append("Статус: ").append(mRunning ? "слушаем GNSS…" : "остановлено").append('\n');
