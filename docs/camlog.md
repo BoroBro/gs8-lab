@@ -1,4 +1,4 @@
-# Лог камеры заднего вида (lab 0.18, только чтение)
+# Лог камеры заднего вида (lab 0.19, только чтение)
 
 Зачем: на ГУ GS8 иногда пропадает картинка всех камер (на экране только прозрачное окно), лечит только
 перезагрузка ГУ. Нужны данные из самого сбойного момента, а штатный лог ядра/системы быстро затирается.
@@ -10,12 +10,12 @@
   свойства `sys.mcuserver.backcar`, `runtime.backcar.status`. При любом изменении пишет `events.txt` и снимки
   `snap_*.txt` сразу, через 4 с и через 12 с; плюс базовый снимок каждые 20 минут и при старте.
 - Снимок: свойства, память/нагрузка/температура, процессы avm/backcar/mcu, окно в фокусе, слои SurfaceFlinger,
-  состояние сервиса avmplayer, последние 400 строк logcat. Хранится не более 60 снимков.
+  состояние сервиса avmplayer, наличие проекции Android Auto от бокса (Headunit Revived: процесс и окно AapProjectionActivity), последние 400 строк logcat. Хранится не более 60 снимков.
 - Ничего не пишет в CAN, настройки и систему, камеру не трогает.
 
 ## Установка и права (без root)
 ```
-adb install -r gs8lab-v0.18-bNN.apk
+adb install -r gs8lab-v0.19-bNN.apk
 adb shell pm grant com.gs8.lab android.permission.READ_LOGS
 adb shell pm grant com.gs8.lab android.permission.DUMP
 adb shell am force-stop com.gs8.lab

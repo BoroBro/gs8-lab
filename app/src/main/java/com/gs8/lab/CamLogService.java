@@ -272,6 +272,9 @@ public class CamLogService extends Service {
                     "ps -A | grep -i -E 'avm|backcar|atc|mcu|surfaceflinger|mediaserver|cameraserver|zhonghong|autochips|gs8' ", 8));
             sb.append("\n--- Settings.System (авто/экран)\n").append(sh(
                     "settings list system | grep -i -E 'back|avm|acc_state|power_state|ill'", 8));
+            // Проекция Android Auto от бокса (Headunit Revived): гипотеза о конфликте с камерой за экранный слой/декодер
+            sb.append("\n--- Android Auto (HUR)\n").append(sh(
+                    "ps -A | grep -i headunit; dumpsys window windows | grep -i -E 'Window\\{.*(AapProjection|headunitrevived)'", 10));
             if (full) {
                 sb.append("\n--- верхнее окно/активность\n").append(sh(
                         "dumpsys activity activities | grep -E 'mResumedActivity|mFocusedActivity|SurroundView|avmplayer'; "
