@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер + TSR (v0.16)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR + лог камеры (v0.17)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -157,6 +157,18 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         addBtn(gAud, "Сказать: канал СПЕЦ. (поток 10)", v -> AudioProbe.speak(this, "acc", null));
         addBtn(gAud, "Сказать: GIS по usage 17 (канал навигации ГУ)", v -> AudioProbe.speak(this, "gis", r -> mUi.post(() -> { mAudioResult = r; render(); })));
         addBtn(gAud, "Сказать: GIS по потоку 11 (KEY_PARAM_STREAM)", v -> AudioProbe.speak(this, "gis11", r -> mUi.post(() -> { mAudioResult = r; render(); })));
+
+        // --- Группа: лог камеры заднего вида (только чтение) ---
+        LinearLayout gCam = addSection(groups, "ЛОГ КАМЕРЫ: кольцо logcat + снимки (только чтение)", true);
+        addBtn(gCam, "Включить лог камеры (и автозапуск после загрузки)", v -> {
+            CamLogService.setEnabled(this, true); CamLogService.startIt(this);
+            toast("лог камеры включён"); render();
+        });
+        addBtn(gCam, "Выключить лог камеры", v -> {
+            CamLogService.setEnabled(this, false); CamLogService.stopIt(this);
+            toast("лог камеры выключен"); render();
+        });
+        addBtn(gCam, "Статус лога камеры", v -> { mHudResult = CamLogService.status(this); render(); });
 
         // Лог снизу — всегда виден, занимает больше места, чем свёрнутые группы
         mStatus = new TextView(this);
