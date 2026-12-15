@@ -13,6 +13,13 @@
     <uses-permission android:name="com.andrerinas.headunitrevived.permission.NAVIGATION_UPDATE" />
     <uses-permission android:name="com.andrerinas.openheadunit.permission.NAVIGATION_UPDATE" />
 
+    <!-- Лог камеры заднего вида (только чтение). READ_LOGS и DUMP выдаются разово с ПК:
+         adb shell pm grant com.gs8.lab android.permission.READ_LOGS (и ...DUMP), без root. -->
+    <uses-permission android:name="android.permission.READ_LOGS" />
+    <uses-permission android:name="android.permission.DUMP" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <queries>
@@ -36,5 +43,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service android:name=".CamLogService" android:exported="false" />
+        <receiver android:name=".CamLogBoot" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
