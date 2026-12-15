@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         root.setPadding(20, 20, 20, 20);
 
         TextView title = new TextView(this);
-        title.setText("GS8 Lab — GNSS + сниффер + TSR + лог камеры (v0.17)");
+        title.setText("GS8 Lab — GNSS + сниффер + TSR + лог камеры (v0.18)");
         title.setTextSize(18);
         root.addView(title);
 
@@ -132,6 +132,15 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
             toast("демо запущено");
         });
         addBtn(gHud, "Стоп демо", v -> HudInjectTest.stopDemo());
+
+        // --- WS-перебор (0x33E, штатный MapBus) при ВКЛЮЧЁННОМ TSR; параллельно пишется чтение 931/996 ---
+        final WsProbe ws = WsProbe.get();
+        ws.setOnUpdate(() -> render());
+        LinearLayout gWs = addSection(groups, "WS-перебор 0x33E (TSR камеры должен быть ВКЛ)", true);
+        addBtn(gWs, "Старт авто: WS 1..60, 3 с", v -> { TsrLab.get().logAll = true; TsrLab.get().startListening(this); ws.start(this, true, 1, 60, 3); });
+        addBtn(gWs, "Старт авто: WS 61..120, 3 с", v -> { TsrLab.get().logAll = true; TsrLab.get().startListening(this); ws.start(this, true, 61, 120, 3); });
+        addBtn(gWs, "Старт авто: WS 121..255, 3 с", v -> { TsrLab.get().logAll = true; TsrLab.get().startListening(this); ws.start(this, true, 121, 255, 3); });
+        addBtn(gWs, "СТОП (WS=0, сброс навигации)", v -> ws.stop());
 
         // --- Группа: TSR / лимит скорости на HUD ---
         final TsrLab tsr = TsrLab.get();
@@ -404,6 +413,9 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         StringBuilder sb = new StringBuilder();
         boolean gpsOn = false;
         try { gpsOn = mLm.isProviderEnabled(LocationManager.GPS_PROVIDER); } catch (Exception ignore) {}
+        sb.append("—— WS-перебор ——\n").append(WsProbe.get().summary()).append('\n');
+        synchronized (WsProbe.get().tail) { for (String l : WsProbe.get().tail) sb.append(l).append('\n'); }
+        sb.append("\n");
         sb.append("—— TSR (лимит на HUD) ——\n").append(TsrLab.get().summary()).append('\n');
         synchronized (TsrLab.get().tail) { for (String l : TsrLab.get().tail) sb.append(l).append('\n'); }
 

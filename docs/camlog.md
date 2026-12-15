@@ -1,4 +1,4 @@
-# Лог камеры заднего вида (lab 0.17, только чтение)
+# Лог камеры заднего вида (lab 0.18, только чтение)
 
 Зачем: на ГУ GS8 иногда пропадает картинка всех камер (на экране только прозрачное окно), лечит только
 перезагрузка ГУ. Нужны данные из самого сбойного момента, а штатный лог ядра/системы быстро затирается.
@@ -15,7 +15,7 @@
 
 ## Установка и права (без root)
 ```
-adb install -r gs8lab-v0.17-bNN.apk
+adb install -r gs8lab-v0.18-bNN.apk
 adb shell pm grant com.gs8.lab android.permission.READ_LOGS
 adb shell pm grant com.gs8.lab android.permission.DUMP
 adb shell am force-stop com.gs8.lab
