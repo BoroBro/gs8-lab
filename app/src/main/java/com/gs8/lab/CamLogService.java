@@ -3,6 +3,7 @@ package com.gs8.lab;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -44,6 +45,9 @@ public class CamLogService extends Service {
     static final String PREFS = "camlog";
     static final String PREF_ENABLED = "enabled";
     static final String CHANNEL = "camlog";
+    static final String ACTION_MARK = "com.gs8.lab.CAM_MARK";
+    static final String EXTRA_OK = "ok";
+    private static final int MAX_FAIL_COPIES = 3;
     private static final int MAX_SNAPS = 60;
     private static final String[] NOISE = {
             "BaseCanManager", "CanModeHandler", "CanControlManager", "lo.CanControlManager", "RunForbidVideoHelper"
@@ -118,12 +122,23 @@ public class CamLogService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(41, buildNotification());
+        if (intent != null && ACTION_MARK.equals(intent.getAction())) {
+            final boolean ok = intent.getBooleanExtra(EXTRA_OK, false);
+            if (mH != null && mPollStarted) {
+                mH.post(() -> mark(ok));
+                return START_STICKY;
+            }
+            // служба ещё не запущена: запускаем в обычном режиме, метка после старта
+            mPendingMark = ok ? 1 : 2;
+        }
         mStopping = false;
         mH.removeCallbacksAndMessages(null);
         mH.post(() -> {
             killOldLogcat();
             startLogcat();
             snapshot("start", true);
+            mPollStarted = true;
+            if (mPendingMark != 0) { mark(mPendingMark == 1); mPendingMark = 0; }
             mH.postDelayed(mPoll, 500);
             mH.postDelayed(mPeriodic, 20 * 60 * 1000L);
         });
@@ -140,6 +155,36 @@ public class CamLogService extends Service {
         super.onDestroy();
     }
 
+    private boolean mPollStarted;
+    private int mPendingMark;
+
+    /** Метка от Alex: камера показала картинку (ok) или нет. НЕТ: копия кольца logcat + полный снимок. */
+    private void mark(boolean ok) {
+        String lbl = ok ? "КАМЕРА ЕСТЬ" : "КАМЕРА НЕТ";
+        writeEvent("МЕТКА: " + lbl + " | " + signals());
+        snapshot(ok ? "markOK" : "markFAIL", true);
+        if (!ok) {
+            mH.postDelayed(() -> snapshot("markFAIL+10s", true), 10000);
+            try {
+                File d = new File(mDir, "fail_" + ts("yyyyMMdd_HHmmss"));
+                d.mkdirs();
+                sh("cp " + mDir.getAbsolutePath() + "/ring.log* " + d.getAbsolutePath() + "/", 60);
+                File[] fs = mDir.listFiles((x, n) -> n.startsWith("fail_"));
+                if (fs != null && fs.length > MAX_FAIL_COPIES) {
+                    Arrays.sort(fs, (a, b) -> a.getName().compareTo(b.getName()));
+                    for (int i = 0; i < fs.length - MAX_FAIL_COPIES; i++) {
+                        sh("rm -r " + fs[i].getAbsolutePath(), 30);
+                    }
+                }
+            } catch (Exception e) { Log.w(TAG, "fail copy: " + e); }
+        }
+    }
+
+    static void sendMark(Context c, boolean ok) {
+        Intent i = new Intent(c, CamLogService.class).setAction(ACTION_MARK).putExtra(EXTRA_OK, ok);
+        if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    }
+
     private Notification buildNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         Notification.Builder b;
@@ -149,7 +194,13 @@ public class CamLogService extends Service {
         } else {
             b = new Notification.Builder(this);
         }
+        PendingIntent pOk = PendingIntent.getService(this, 1,
+                new Intent(this, CamLogService.class).setAction(ACTION_MARK).putExtra(EXTRA_OK, true), PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pNo = PendingIntent.getService(this, 2,
+                new Intent(this, CamLogService.class).setAction(ACTION_MARK).putExtra(EXTRA_OK, false), PendingIntent.FLAG_UPDATE_CURRENT);
         return b.setContentTitle("GS8 Lab: лог камеры (только чтение)")
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_camera, "Камера ЕСТЬ", pOk).build())
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_delete, "Камеры НЕТ", pNo).build())
                 .setSmallIcon(android.R.drawable.ic_menu_camera).build();
     }
 
@@ -179,7 +230,7 @@ public class CamLogService extends Service {
             for (String t : NOISE) spec.append(' ').append(t).append(":S");
             String ring = new File(mDir, "ring.log").getAbsolutePath();
             String cmd = "echo $$ > " + pidFile().getAbsolutePath()
-                    + "; exec logcat -b all -v threadtime -f " + ring + " -r 4096 -n 8 " + spec;
+                    + "; exec logcat -b all -v threadtime -f " + ring + " -r 16384 -n 12 " + spec;
             mLogcat = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
             final Process p = mLogcat;
             new Thread(() -> {
@@ -298,7 +349,7 @@ public class CamLogService extends Service {
     }
 
     private void prune() {
-        File[] fs = mDir.listFiles((d, n) -> n.startsWith("snap_"));
+        File[] fs = mDir.listFiles((d, n) -> n.startsWith("snap_") && !n.contains("_mark"));
         if (fs == null || fs.length <= MAX_SNAPS) return;
         Arrays.sort(fs, (a, b) -> a.getName().compareTo(b.getName()));
         for (int i = 0; i < fs.length - MAX_SNAPS; i++) fs[i].delete();
