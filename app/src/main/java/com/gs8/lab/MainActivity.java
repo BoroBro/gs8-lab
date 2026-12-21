@@ -133,6 +133,25 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         });
         addBtn(gHud, "Стоп демо", v -> HudInjectTest.stopDemo());
 
+        // --- ОПЫТ: плеер на приборке (0x351 источник/время, 0x38F текст). Только на стоянке, см. docs/icm-media.md ---
+        LinearLayout gIcm = addSection(groups, "ОПЫТ: плеер на приборке (только на стоянке)", true);
+        final Button[] armBtn = new Button[1];
+        addBtn(gIcm, "Предохранитель «Я на стоянке»: ВЫКЛ (нажать — включить)", v -> {
+            IcmMediaLab.armed = !IcmMediaLab.armed;
+            ((Button) v).setText("Предохранитель «Я на стоянке»: " + (IcmMediaLab.armed ? "ВКЛ (нажать — выключить)" : "ВЫКЛ (нажать — включить)"));
+            toast(IcmMediaLab.armed ? "включено, автосброс через 90 с после отправки" : "выключено");
+        });
+        addBtn(gIcm, "СТОП / сброс (источник 0, время 0)", v -> { mHudResult = IcmMediaLab.reset(this); render(); });
+        addBtn(gIcm, "Ш1: источник = 2", v -> { mHudResult = IcmMediaLab.sendSource(this, 2); render(); });
+        addBtn(gIcm, "Ш1: источник = 1", v -> { mHudResult = IcmMediaLab.sendSource(this, 1); render(); });
+        addBtn(gIcm, "Ш1: источник = 6", v -> { mHudResult = IcmMediaLab.sendSource(this, 6); render(); });
+        addBtn(gIcm, "Ш1: источник = 11 (радио FM, контроль)", v -> { mHudResult = IcmMediaLab.sendSource(this, 11); render(); });
+        addBtn(gIcm, "Ш1: время 3:45 / 1:10", v -> { mHudResult = IcmMediaLab.sendTimes(this, 225, 70); render(); });
+        addBtn(gIcm, "Ш2: название «ABC» (тип 5, без BOM)", v -> { mHudResult = IcmMediaLab.sendText(this, 5, "ABC", false); render(); });
+        addBtn(gIcm, "Ш2: название «AB» (тип 5, с BOM как штатно)", v -> { mHudResult = IcmMediaLab.sendText(this, 5, "AB", true); render(); });
+        addBtn(gIcm, "Ш2: исполнитель «XYZ» (тип 6, без BOM)", v -> { mHudResult = IcmMediaLab.sendText(this, 6, "XYZ", false); render(); });
+        addBtn(gIcm, "Ш2: название «Ян» (кириллица, тип 5, без BOM)", v -> { mHudResult = IcmMediaLab.sendText(this, 5, "Ян", false); render(); });
+
         // --- WS-перебор (0x33E, штатный MapBus) при ВКЛЮЧЁННОМ TSR; параллельно пишется чтение 931/996 ---
         final WsProbe ws = WsProbe.get();
         ws.setOnUpdate(() -> render());
