@@ -133,6 +133,56 @@ public class MainActivity extends Activity implements NaviSniffer.Listener {
         });
         addBtn(gHud, "Стоп демо", v -> HudInjectTest.stopDemo());
 
+        // --- ОПЫТ: плеер на приборке (0x351 источник/время, 0x38F текст). Только на стоянке, см. docs/icm-media.md ---
+        LinearLayout gIcm = addSection(groups, "ОПЫТ: плеер на приборке (только на стоянке)", true);
+        final Button[] armBtn = new Button[1];
+        addBtn(gIcm, "Предохранитель «Я на стоянке»: ВЫКЛ (нажать — включить)", v -> {
+            IcmMediaLab.armed = !IcmMediaLab.armed;
+            ((Button) v).setText("Предохранитель «Я на стоянке»: " + (IcmMediaLab.armed ? "ВКЛ (нажать — выключить)" : "ВЫКЛ (нажать — включить)"));
+            toast(IcmMediaLab.armed ? "включено, автосброс через 90 с после отправки" : "выключено");
+        });
+        addBtn(gIcm, "СТОП / сброс (источник 0, время 0)", v -> { mHudResult = IcmMediaLab.reset(this); render(); });
+        addBtn(gIcm, "Ш1: источник = 2", v -> { mHudResult = IcmMediaLab.sendSource(this, 2); render(); });
+        addBtn(gIcm, "Ш1: источник = 1", v -> { mHudResult = IcmMediaLab.sendSource(this, 1); render(); });
+        addBtn(gIcm, "Ш1: источник = 6", v -> { mHudResult = IcmMediaLab.sendSource(this, 6); render(); });
+        addBtn(gIcm, "Ш1: источник = 11 (радио FM, контроль)", v -> { mHudResult = IcmMediaLab.sendSource(this, 11); render(); });
+        addBtn(gIcm, "Ш3: источник = 12", v -> { mHudResult = IcmMediaLab.sendSource(this, 12); render(); });
+        addBtn(gIcm, "Ш3: источник = 13", v -> { mHudResult = IcmMediaLab.sendSource(this, 13); render(); });
+        addBtn(gIcm, "Ш3: источник = 14", v -> { mHudResult = IcmMediaLab.sendSource(this, 14); render(); });
+        addBtn(gIcm, "Ш3: источник = 15", v -> { mHudResult = IcmMediaLab.sendSource(this, 15); render(); });
+        addBtn(gIcm, "Ш3: источник = 16", v -> { mHudResult = IcmMediaLab.sendSource(this, 16); render(); });
+        addBtn(gIcm, "Ш3: источник = 17", v -> { mHudResult = IcmMediaLab.sendSource(this, 17); render(); });
+        addBtn(gIcm, "Ш3: источник = 18", v -> { mHudResult = IcmMediaLab.sendSource(this, 18); render(); });
+        addBtn(gIcm, "Ш3: источник = 19", v -> { mHudResult = IcmMediaLab.sendSource(this, 19); render(); });
+        addBtn(gIcm, "Ш3: источник = 20", v -> { mHudResult = IcmMediaLab.sendSource(this, 20); render(); });
+        addBtn(gIcm, "Ш4: источник = 7", v -> { mHudResult = IcmMediaLab.sendSource(this, 7); render(); });
+        addBtn(gIcm, "Ш4: источник = 22", v -> { mHudResult = IcmMediaLab.sendSource(this, 22); render(); });
+        addBtn(gIcm, "Ш4: источник = 3", v -> { mHudResult = IcmMediaLab.sendSource(this, 3); render(); });
+        addBtn(gIcm, "Ш4: источник = 4", v -> { mHudResult = IcmMediaLab.sendSource(this, 4); render(); });
+        addBtn(gIcm, "Ш4: источник = 5", v -> { mHudResult = IcmMediaLab.sendSource(this, 5); render(); });
+        addBtn(gIcm, "Ш4: источник = 8", v -> { mHudResult = IcmMediaLab.sendSource(this, 8); render(); });
+        addBtn(gIcm, "Ш4: источник = 9", v -> { mHudResult = IcmMediaLab.sendSource(this, 9); render(); });
+        addBtn(gIcm, "Ш4: источник = 10", v -> { mHudResult = IcmMediaLab.sendSource(this, 10); render(); });
+        addBtn(gIcm, "Ш4: источник = 21", v -> { mHudResult = IcmMediaLab.sendSource(this, 21); render(); });
+        addBtn(gIcm, "Ш4: источник = 23", v -> { mHudResult = IcmMediaLab.sendSource(this, 23); render(); });
+        addBtn(gIcm, "Ш4: источник = 24", v -> { mHudResult = IcmMediaLab.sendSource(this, 24); render(); });
+        addBtn(gIcm, "Ш4: источник = 25", v -> { mHudResult = IcmMediaLab.sendSource(this, 25); render(); });
+        addBtn(gIcm, "Ш4: источник = 26", v -> { mHudResult = IcmMediaLab.sendSource(this, 26); render(); });
+        addBtn(gIcm, "Ш4: источник = 27", v -> { mHudResult = IcmMediaLab.sendSource(this, 27); render(); });
+        addBtn(gIcm, "Ш4: источник = 28", v -> { mHudResult = IcmMediaLab.sendSource(this, 28); render(); });
+        addBtn(gIcm, "Ш4: источник = 29", v -> { mHudResult = IcmMediaLab.sendSource(this, 29); render(); });
+        addBtn(gIcm, "Ш4: источник = 30", v -> { mHudResult = IcmMediaLab.sendSource(this, 30); render(); });
+        addBtn(gIcm, "Ш4: источник = 31", v -> { mHudResult = IcmMediaLab.sendSource(this, 31); render(); });
+        addBtn(gIcm, "Ш3: FM 98,0 МГц", v -> { mHudResult = IcmMediaLab.sendFm(this, 98.0); render(); });
+        addBtn(gIcm, "Ш3: FM 104,5 МГц", v -> { mHudResult = IcmMediaLab.sendFm(this, 104.5); render(); });
+        addBtn(gIcm, "Ш3: AM 999 кГц", v -> { mHudResult = IcmMediaLab.sendAm(this, 999); render(); });
+        addBtn(gIcm, "Ш3: AM 1269 кГц", v -> { mHudResult = IcmMediaLab.sendAm(this, 1269); render(); });
+        addBtn(gIcm, "Ш1: время 3:45 / 1:10", v -> { mHudResult = IcmMediaLab.sendTimes(this, 225, 70); render(); });
+        addBtn(gIcm, "Ш2: название «ABC» (тип 5, без BOM)", v -> { mHudResult = IcmMediaLab.sendText(this, 5, "ABC", false); render(); });
+        addBtn(gIcm, "Ш2: название «AB» (тип 5, с BOM как штатно)", v -> { mHudResult = IcmMediaLab.sendText(this, 5, "AB", true); render(); });
+        addBtn(gIcm, "Ш2: исполнитель «XYZ» (тип 6, без BOM)", v -> { mHudResult = IcmMediaLab.sendText(this, 6, "XYZ", false); render(); });
+        addBtn(gIcm, "Ш2: название «Ян» (кириллица, тип 5, без BOM)", v -> { mHudResult = IcmMediaLab.sendText(this, 5, "Ян", false); render(); });
+
         // --- WS-перебор (0x33E, штатный MapBus) при ВКЛЮЧЁННОМ TSR; параллельно пишется чтение 931/996 ---
         final WsProbe ws = WsProbe.get();
         ws.setOnUpdate(() -> render());
