@@ -119,6 +119,32 @@ public class IcmMediaLab {
         return status;
     }
 
+    /** Частота FM в МГц (87.5..108.0): кадр 0x351 бит 8 длина 13 = (частота в 10 кГц) - 6500. */
+    public static String sendFm(Context ctx, double mhz) {
+        if (!gate(ctx)) return status;
+        try {
+            int raw = (int) Math.round(mhz * 100) - 6500;
+            m351(8, 13, raw);
+            armAutoOff();
+            status = "0x351: FM " + mhz + " МГц (raw " + raw + ") отправлено; нужен источник 11..14/18";
+        } catch (Throwable t) { status = "ошибка: " + (t.getCause() != null ? t.getCause() : t); Log.w(TAG, "fm", t); }
+        Log.i(TAG, status);
+        return status;
+    }
+
+    /** Частота AM в кГц (531..1710): бит 24 длина 11 = кГц - 144. */
+    public static String sendAm(Context ctx, int khz) {
+        if (!gate(ctx)) return status;
+        try {
+            int raw = khz - 144;
+            m351(24, 11, raw);
+            armAutoOff();
+            status = "0x351: AM " + khz + " кГц (raw " + raw + ") отправлено; нужен источник 15..17/19/20";
+        } catch (Throwable t) { status = "ошибка: " + (t.getCause() != null ? t.getCause() : t); Log.w(TAG, "am", t); }
+        Log.i(TAG, status);
+        return status;
+    }
+
     /** Мгновенный сброс: источник 0, время 0:00:00. Работает и без предохранителя. */
     public static String reset(Context ctx) {
         UI.removeCallbacks(AUTO_OFF);
@@ -126,6 +152,7 @@ public class IcmMediaLab {
             if (bus == null && ctx != null && !init(ctx)) return status;
             if (bus == null) { status = "сброс: нечего сбрасывать"; return status; }
             m351(19, 5, 0);
+            m351(8, 13, 0); m351(24, 11, 0);
             m351(36, 4, 0); m351(40, 6, 0); m351(46, 6, 0);
             m351(52, 4, 0); m351(56, 6, 0); m351(62, 6, 0);
             status = "СБРОС: источник 0, время 0";
